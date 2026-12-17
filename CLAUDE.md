@@ -2,7 +2,7 @@
 
 Reference payment-operations agent on Stripe **test mode**. The LLM proposes; a deterministic policy engine decides.
 
-**Status:** M2 built: Stripe client (live and fake), read-only gateway, seeding. Live checks still need keys. No policy engine, redaction, writes or real model yet. Start each milestone only when the maintainer says so.
+**Status:** M2 built: Stripe client (live and fake), read-only gateway, seeding. Live reads pass except payouts (needs Connect); the restricted key is not confirmed yet. No policy engine, redaction, writes or real model yet. Start each milestone only when the maintainer says so.
 
 Read first: [docs/PLAN.md](docs/PLAN.md), [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 

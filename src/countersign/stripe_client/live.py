@@ -43,16 +43,21 @@ class LiveTransport:
         except stripe.StripeError as error:
             found = _PERMISSION.search(str(error))
             # `from None`: the SDK's message and body can contain request data.
-            raise HttpError(error.http_status, _code(error), found and found[0]) from None
+            raise HttpError(
+                error.http_status,
+                _detail(error, "code"),
+                found and found[0],
+                _detail(error, "param"),
+            ) from None
         data: Any = response.data
         return data
 
 
-def _code(error: stripe.StripeError) -> str | None:
-    """Read the code from the body: the SDK fills in `error.code` only for some error types."""
+def _detail(error: stripe.StripeError, name: str) -> str | None:
+    """Read from the body, because the SDK sets `error.code` only for some error types."""
     body: Any = error.json_body
     try:
-        code = body["error"]["code"]
+        value = body["error"][name]
     except (KeyError, TypeError):
         return None
-    return code if isinstance(code, str) else None
+    return value if isinstance(value, str) else None

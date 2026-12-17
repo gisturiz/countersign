@@ -90,6 +90,7 @@ def test_errors_keep_codes_but_not_messages(stub: Stub, live: LiveTransport, sta
         "error": {
             "type": "invalid_request_error",
             "code": "some_code",
+            "param": "some_field",
             "message": f"Key {TEST_RESTRICTED} for jane@example.com needs 'rak_charge_read'.",
         }
     }
@@ -98,6 +99,7 @@ def test_errors_keep_codes_but_not_messages(stub: Stub, live: LiveTransport, sta
     error = caught.value
     assert (error.status, error.code) == (status, "some_code")
     assert error.permission == "rak_charge_read"
+    assert error.param == "some_field"
     assert BODY not in str(error)
     assert "jane" not in str(error)
     assert error.__suppress_context__

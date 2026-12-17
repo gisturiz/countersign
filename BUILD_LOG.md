@@ -10,9 +10,9 @@ One entry per milestone: what changed, what surprised us, and one number worth s
 
 **One number.** 273 lines: the whole agent loop, in one file a reviewer can read in a sitting.
 
-## 2026-12-17: M2, tools and fixtures (live checks pending)
+## 2026-12-17: M2, tools and fixtures (payouts pending)
 
-**What changed.** The agent can now look things up: ten read-only tools, all behind one gateway, and each limited to the customer or account the ticket is about. Asking for someone else's charge gives exactly the same answer as asking for one that doesn't exist. Everything runs against an in-memory Stripe; the same tests are ready to run on real test mode.
+**What changed.** The agent can now look things up: ten read-only tools, all behind one gateway, and each limited to the customer or account the ticket is about. Asking for someone else's charge gives exactly the same answer as asking for one that doesn't exist. The same tests run against an in-memory Stripe and real test mode. Every live read we could run matched the fake first time; payouts wait for Connect.
 
 **What surprised us.** All our tests passed while the seed script used a parameter Stripe had already removed. The fake accepted it happily. Checking our requests against the types in Stripe's own SDK caught it, and that check is now a test.
 

@@ -117,6 +117,21 @@ def test_payouts_can_be_skipped(fake: FakeStripe) -> None:
     assert set(manifest.charges) == {payment.name for payment in PAYMENTS}
 
 
+def test_missing_connect_is_explained(fake: FakeStripe, monkeypatch: pytest.MonkeyPatch) -> None:
+    create = FakeStripe._create  # pyright: ignore[reportPrivateUsage]
+
+    def without_connect(
+        self: FakeStripe, kind: str, object_id: str, body: Raw, account: str | None
+    ) -> Raw:
+        if kind == "accounts":
+            raise HttpError(400)
+        return create(self, kind, object_id, body, account)
+
+    monkeypatch.setattr(FakeStripe, "_create", without_connect)
+    with pytest.raises(SeedError, match="Is Connect enabled"):
+        seeder(fake).run()
+
+
 def test_orders_round_trip(seeded: Manifest, tmp_path_factory: pytest.TempPathFactory) -> None:
     path = tmp_path_factory.mktemp("orders") / "var" / "orders.json"
     seeded.orders().save(path)

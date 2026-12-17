@@ -37,14 +37,20 @@ class HttpError(Exception):
     """One failed attempt. Carries codes only, because Stripe's messages can quote input."""
 
     def __init__(
-        self, status: int | None, code: str | None = None, permission: str | None = None
+        self,
+        status: int | None,
+        code: str | None = None,
+        permission: str | None = None,
+        param: str | None = None,
     ) -> None:
-        super().__init__(f"status={status} code={code} permission={permission}")
+        super().__init__(f"status={status} code={code} permission={permission} param={param}")
         self.status = status
         """None when no response arrived, so the outcome is unknown."""
         self.code = code
         self.permission = permission
         """The restricted-key permission Stripe says is missing, if any."""
+        self.param = param
+        """The name of the rejected parameter, if any. Never its value."""
 
 
 class StripeError(Exception):

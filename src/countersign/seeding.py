@@ -16,6 +16,7 @@ from countersign.stripe_client.client import REVIEW_FLAG
 from countersign.stripe_client.transport import (
     CardDeclinedError,
     Raw,
+    RejectedError,
     Transport,
     child,
 )
@@ -187,7 +188,13 @@ class Seeder:
         name = "account_closed"
         account = self._existing("accounts", name)
         if account is None:
-            account = self._post("accounts", name, _CONNECTED_ACCOUNT)
+            try:
+                account = self._post("accounts", name, _CONNECTED_ACCOUNT)
+            except RejectedError as error:
+                raise SeedError(
+                    f"could not create a connected account ({error}). Is Connect enabled at "
+                    "https://dashboard.stripe.com/connect? Use --no-payouts to skip this part."
+                ) from error
         account_id: str = account["id"]
         manifest.accounts[name] = account_id
 
@@ -270,7 +277,7 @@ _CONNECTED_ACCOUNT: Mapping[str, Any] = {
     },
     "capabilities": {"transfers": {"requested": True}},
     "business_type": "individual",
-    "business_profile": {"mcc": "5734", "url": "https://example.com"},
+    "business_profile": {"mcc": "5734", "product_description": "Synthetic test business"},
     "individual": {
         "first_name": "Morgan",
         "last_name": "Example",

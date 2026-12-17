@@ -1,6 +1,6 @@
 # 0006: Separate seeding key and reusable fixtures
 
-**Status:** accepted, 2026-12-17 (M2). Live behaviour not yet confirmed.
+**Status:** accepted, 2026-12-17 (M2). Seeding and resuming are confirmed in test mode, except the Connect payout.
 
 ## Context
 
