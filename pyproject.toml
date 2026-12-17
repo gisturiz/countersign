@@ -1,0 +1,46 @@
+[project]
+name = "countersign"
+version = "0.1.0"
+description = "Reference payment-operations agent: the LLM proposes, a deterministic policy engine decides. Stripe test mode only."
+readme = "README.md"
+requires-python = ">=3.12"
+license = "Apache-2.0"
+license-files = ["LICENSE"]
+classifiers = ["Private :: Do Not Upload"]
+dependencies = ["pydantic>=2.11,<3"]
+
+[project.scripts]
+countersign = "countersign.cli:main"
+
+[dependency-groups]
+dev = ["hypothesis>=6", "pre-commit>=4", "pyright>=1.1", "pytest>=8", "ruff>=0.12"]
+
+[build-system]
+requires = ["hatchling>=1.27,<2"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/countersign"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "S", "RUF", "SIM", "PT", "ANN", "BLE", "T20"]
+ignore = ["SIM905"] # long currency lists read better as split text
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["S101"]
+"src/countersign/cli.py" = ["T201"]
+"scripts/**" = ["T201"]
+
+[tool.pyright]
+include = ["src", "tests", "scripts"]
+pythonVersion = "3.12"
+typeCheckingMode = "strict"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-ra --strict-markers --strict-config"
+xfail_strict = true

@@ -1,0 +1,26 @@
+# Hooks run through uv so their versions come from uv.lock.
+repos:
+  - repo: local
+    hooks:
+      - id: ruff-check
+        name: ruff check
+        entry: uv run --locked ruff check --force-exclude
+        language: system
+        types_or: [python, pyi]
+      - id: ruff-format
+        name: ruff format
+        entry: uv run --locked ruff format --force-exclude
+        language: system
+        types_or: [python, pyi]
+      - id: pyright
+        name: pyright
+        entry: uv run --locked pyright
+        language: system
+        pass_filenames: false
+        types: [python]
+      - id: secret-scan
+        name: secret scan
+        entry: uv run --locked python scripts/scan_secrets.py
+        language: system
+        pass_filenames: false
+        always_run: true
