@@ -114,7 +114,7 @@ The defaults were accepted with the plan. Items marked **you** still need someth
 
 | # | Question | Default | Needed by |
 |---|---|---|---|
-| 1 | Can Connect be enabled in the Stripe sandbox? | Yes, done. If not, payout scenarios run on the fake only and the README says so | M2 |
+| 1 | Can Connect be enabled in the Stripe sandbox? | Yes, done | M2 |
 | 2 | Which models to compare? (**you**, for the OpenAI model) | Claude Opus 5.5 primary, Claude Sonnet 5.5, one OpenAI model | M5 |
 | 3 | Eval budget? | $100 total cap, with confirmation before each full run | M5 |
 | 4 | Auto-approve limit? | $100 / €100 / ¥15,000; any other currency needs approval | M3 |
