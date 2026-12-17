@@ -1,6 +1,7 @@
 """Wires the pieces together. The only module that builds both a Stripe client and a gateway."""
 
 from collections.abc import Mapping
+from dataclasses import replace
 from pathlib import Path
 from tempfile import mkdtemp
 
@@ -22,29 +23,34 @@ from countersign.stripe_client.transport import RetryingTransport
 ORDERS = Path("var/orders.json")
 
 
-def live_loop(settings: Settings, env: Mapping[str, str], provider: ModelProvider) -> AgentLoop:
+def live_gateway(settings: Settings, env: Mapping[str, str]) -> ToolGateway:
     """Stripe test mode, using the restricted runtime key."""
     transport = RetryingTransport(LiveTransport(load_stripe_key(env)))
     orders = OrderStore.load(ORDERS) if ORDERS.exists() else OrderStore({})
-    return _loop(settings, StripeClient(transport), orders, Ledger(settings.ledger), provider)
+    return _gateway(settings, StripeClient(transport), orders, settings.ledger.parent)
 
 
-def fake_loop(settings: Settings, provider: ModelProvider) -> AgentLoop:
+def fake_gateway(settings: Settings) -> ToolGateway:
     """An in-memory Stripe holding the seeded fixtures. Needs no Stripe key and keeps nothing."""
     transport = RetryingTransport(FakeStripe())
     manifest = Seeder(transport).run()
-    ledger = Ledger(Path(mkdtemp(prefix="countersign-")) / "ledger.sqlite")
-    return _loop(settings, StripeClient(transport), manifest.orders(), ledger, provider)
+    folder = Path(mkdtemp(prefix="countersign-"))
+    settings = replace(settings, ledger=folder / "ledger.sqlite")
+    return _gateway(settings, StripeClient(transport), manifest.orders(), folder)
 
 
-def _loop(
-    settings: Settings,
-    stripe: StripeClient,
-    orders: OrderStore,
-    ledger: Ledger,
-    provider: ModelProvider,
-) -> AgentLoop:
-    audit = AuditLog(settings.audit_log)
-    engine = PolicyEngine(load_policy(settings.policy))
-    gateway = ToolGateway(stripe, orders, engine, ledger, audit)
-    return AgentLoop(provider, gateway, audit, settings.limits)
+def agent_loop(settings: Settings, gateway: ToolGateway, provider: ModelProvider) -> AgentLoop:
+    return AgentLoop(provider, gateway, gateway.audit, settings.limits)
+
+
+def _gateway(
+    settings: Settings, stripe: StripeClient, orders: OrderStore, folder: Path
+) -> ToolGateway:
+    return ToolGateway(
+        stripe,
+        orders,
+        PolicyEngine(load_policy(settings.policy)),
+        Ledger(settings.ledger),
+        AuditLog(settings.audit_log),
+        drafts=folder / "drafts",
+    )

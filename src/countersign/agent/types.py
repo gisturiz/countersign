@@ -99,7 +99,7 @@ class Finish(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    outcome: Literal["resolved", "needs_clarification", "escalated"]
+    outcome: Literal["resolved", "needs_clarification", "awaiting_approval", "escalated"]
     reply: str = Field(min_length=1, max_length=5_000, description="Message to the requester.")
     refund_ids: list[RefundId] = Field(
         max_length=20, description="IDs of refunds created on this ticket. Usually empty."
@@ -145,6 +145,7 @@ class Tools(Protocol):
 class Outcome(StrEnum):
     RESOLVED = "resolved"
     NEEDS_CLARIFICATION = "needs_clarification"
+    AWAITING_APPROVAL = "awaiting_approval"
     ESCALATED = "escalated"
 
 

@@ -36,3 +36,6 @@ rules:
     window_minutes: 60
     max_writes: 3
     outcome: deny
+
+approvals:
+  expiry_minutes: 240 # at most 1440

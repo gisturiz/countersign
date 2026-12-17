@@ -1,5 +1,6 @@
 """Typed access to Stripe. Turns raw JSON into domain objects, or fails."""
 
+import re
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -7,6 +8,7 @@ from datetime import UTC, datetime
 from pydantic import ValidationError
 
 from countersign.domain.models import (
+    ACTION_PATTERN,
     Charge,
     Customer,
     Dispute,
@@ -24,6 +26,7 @@ from countersign.stripe_client.transport import (
 )
 
 REVIEW_FLAG = "countersign_review"
+ACTION_KEY = "countersign_action"
 _PAGE = 100
 _MAX_PAGES = 10
 
@@ -186,12 +189,14 @@ def _refund(raw: Raw) -> Refund:
     charge = _ref(raw["charge"])
     if charge is None:
         raise ValueError
+    action = str(child(raw, "metadata").get(ACTION_KEY, ""))
     return Refund(
         id=raw["id"],
         created=_time(raw["created"]),
         charge=charge,
         amount=_money(raw),
         status=raw["status"],
+        action=action if re.fullmatch(ACTION_PATTERN, action) else None,
     )
 
 

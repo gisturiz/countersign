@@ -6,9 +6,11 @@ A reference AI agent for payment operations. **The LLM proposes; a deterministic
 
 ## Status
 
-Early development, milestone 3 of 6. Claude can now work a refund ticket from start to finish, and a [policy file](policies/default.yaml) decides whether the refund runs. Personal data is redacted before the model sees it, and every decision is in a hash-chained audit log.
+Early development, milestone 4 of 6. Claude can work a refund ticket from start to finish, and a [policy file](policies/default.yaml) decides whether the refund runs. Personal data is redacted before the model sees it, and every decision is in a hash-chained audit log.
 
-Not built yet: the human approval queue (refunds that need approval are escalated and don't run), crash recovery and evals. Reads and the refund request are confirmed against Stripe test mode. Whole tickets with Claude have so far run only on the in-memory fake. See the [plan](docs/PLAN.md).
+Refunds over the limit wait for a person, and are checked again when approved. A crash or lost connection can't cause a second refund. For disputes, Claude drafts evidence into a local file that a person completes and submits.
+
+Not built yet: evals and tracing. Reads and the refund request are confirmed against Stripe test mode. The approval flow and whole tickets with Claude have so far run only on the in-memory fake. See the [plan](docs/PLAN.md).
 
 ## Try what exists
 

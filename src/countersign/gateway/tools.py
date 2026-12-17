@@ -76,6 +76,20 @@ CREATE_REFUND = ToolSpec(
 )
 
 
+class DraftArgs(_Args):
+    dispute_id: DisputeId
+    argument: str = Field(min_length=1, max_length=5_000)
+
+
+SAVE_DRAFT = ToolSpec(
+    "save_evidence_draft",
+    "Save a draft response to a dispute for a person to review. Nothing is sent to Stripe. Write "
+    "the argument from facts the tools returned. Facts and missing evidence are added for you. "
+    "One draft per dispute and ticket, so read everything first.",
+    DraftArgs.model_json_schema(),
+)
+
+
 @dataclass(frozen=True, slots=True)
 class ReadTool:
     spec: ToolSpec
@@ -84,8 +98,7 @@ class ReadTool:
     """Called with the ticket's verified requester and the parsed arguments."""
 
 
-def read_tools(stripe: StripeClient, orders: OrderStore) -> dict[str, ReadTool]:
-    reads = _Reads(stripe, orders)
+def read_tools(stripe: StripeClient, reads: "Reads") -> dict[str, ReadTool]:
     tools = (
         _tool(
             "get_customer",
@@ -144,7 +157,7 @@ def read_tools(stripe: StripeClient, orders: OrderStore) -> dict[str, ReadTool]:
     return {tool.spec.name: tool for tool in tools}
 
 
-class _Reads:
+class Reads:
     def __init__(self, stripe: StripeClient, orders: OrderStore) -> None:
         self._stripe = stripe
         self._orders = orders
@@ -155,6 +168,11 @@ class _Reads:
         if charge.customer != customer:
             raise NotFoundError("not owned")
         return charge
+
+    def own_dispute(self, who: str, dispute_id: str) -> tuple[Dispute, Charge]:
+        _customer(who)
+        dispute = self._stripe.dispute(dispute_id)
+        return dispute, self.own_charge(who, dispute.charge)
 
     def list_charges(self, who: str, _: NoArgs) -> View:
         page = self._stripe.recent_charges(_customer(who))
@@ -176,10 +194,7 @@ class _Reads:
         return {"disputes": [view(d) for d in self._stripe.all_disputes(charge.id)]}
 
     def get_dispute(self, who: str, args: DisputeArgs) -> View:
-        _customer(who)
-        dispute = self._stripe.dispute(args.dispute_id)
-        self.own_charge(who, dispute.charge)
-        return view(dispute)
+        return view(self.own_dispute(who, args.dispute_id)[0])
 
     def list_payouts(self, who: str, _: NoArgs) -> View:
         page = self._stripe.recent_payouts(_account(who))
@@ -228,7 +243,7 @@ def _account(requester: str) -> str:
 
 def view(item: Customer | Charge | PaymentIntent | Refund | Dispute | Payout) -> View:
     """Domain types hold no personal data or free text, so their fields are the allowlist."""
-    fields: View = item.model_dump(mode="json", exclude={"livemode"})
+    fields: View = item.model_dump(mode="json", exclude={"livemode", "action"})
     for name in type(item).model_fields:
         value = getattr(item, name)
         if isinstance(value, Money):

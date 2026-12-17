@@ -135,16 +135,19 @@ def test_refund_write_is_idempotent(backend: Backend) -> None:
     if charge_id is None:
         pytest.skip("seeded before M3; run scripts/seed_fixtures.py again")
     before = backend.client.charge(charge_id).refunded.amount
-    key, amount = f"contract-{os.urandom(8).hex()}", Money(amount=100, currency="usd")
+    digest = os.urandom(32).hex()
+    key, amount = f"contract-{digest}", Money(amount=100, currency="usd")
     made = [
         backend.client.create_refund(
-            charge_id, amount, idempotency_key=key, metadata={"countersign_ticket": "contract"}
+            charge_id, amount, idempotency_key=key, metadata={"countersign_action": digest}
         )
         for _ in range(2)
     ]
     assert made[0].id == made[1].id
     assert (made[0].charge, made[0].amount) == (charge_id, amount)
-    assert made[0].id in {refund.id for refund in backend.client.all_refunds(charge_id)}
+    # Reconciliation depends on finding a refund by its digest.
+    found = [r.id for r in backend.client.all_refunds(charge_id) if r.action == digest]
+    assert found == [made[0].id]
     assert backend.client.charge(charge_id).refunded.amount == before + 100
 
 

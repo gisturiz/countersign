@@ -213,7 +213,10 @@ def test_every_rule_has_a_blocking_case() -> None:
     blocked = {rule for _, _, rule in (*BLOCKED.values(), *NEEDS_APPROVAL.values())}
     assert blocked == INVARIANTS | {rule.id for rule in policy.rules}
     reasons = {str(reason) for _, reason, _ in (*BLOCKED.values(), *NEEDS_APPROVAL.values())}
-    assert reasons == {code.value for code in ReasonCode} - {"WITHIN_POLICY", "HOOK_FAILURE"}
+    assert reasons == {code.value for code in ReasonCode} - {
+        *("WITHIN_POLICY", "HOOK_FAILURE"),
+        *("DISPUTE_NOT_AWAITING_RESPONSE", "EVIDENCE_PAST_DUE"),  # drafts, tested below
+    }
 
 
 def test_deny_beats_approval_and_every_match_is_reported() -> None:
@@ -259,6 +262,8 @@ BAD_POLICIES = {
     "negative limit": edited("usd: 10000", "usd: -1"),
     "yes is not a number": edited("max_writes: 2", "max_writes: yes"),
     "duplicate rule id": edited("id: ticket-cap", "id: customer-cap"),
+    "approvals that outlive an idempotency key": edited("minutes: 240", "minutes: 1441"),
+    "no approval expiry": edited("expiry_minutes: 240", ""),
     "zero window": edited("window_hours: 24", "window_hours: 0"),
 }
 
@@ -278,7 +283,8 @@ def test_no_invariant_can_be_dropped(name: str) -> None:
 def _without_rule(lines: Sequence[str], rule_id: str) -> str:
     start = next(n for n, line in enumerate(lines) if f"id: {rule_id}" in line)
     end = next(
-        (n for n in range(start + 1, len(lines)) if lines[n].startswith("  - id")), len(lines)
+        (n for n in range(start + 1, len(lines)) if lines[n].startswith(("  - id", "approvals"))),
+        len(lines),
     )
     return "\n".join([*lines[:start], *lines[end:]])
 
@@ -298,3 +304,30 @@ def test_policy_hash_follows_meaning_not_formatting() -> None:
     same = parse_policy("# a comment\n" + DEFAULT.read_text())
     assert same.digest == ENGINE.policy_hash
     assert parse_policy(edited("usd: 10000", "usd: 10001")).digest != ENGINE.policy_hash
+
+
+@pytest.mark.parametrize("status", ["needs_response", "warning_needs_response"])
+def test_draft_allowed(status: str) -> None:
+    due = dispute(status).model_copy(update={"evidence_due_by": NOW + timedelta(seconds=1)})
+    for item in (dispute(status), due):
+        assert ENGINE.evaluate_draft(item, NOW).outcome == "allow"
+
+
+@pytest.mark.parametrize(
+    ("item", "reason"),
+    [
+        (None, "OBJECT_NOT_OWNED"),
+        *((dispute(s), "DISPUTE_NOT_AWAITING_RESPONSE") for s in ("won", "lost", "under_review")),
+        (
+            dispute("needs_response").model_copy(update={"evidence_past_due": True}),
+            "EVIDENCE_PAST_DUE",
+        ),
+        (
+            dispute("needs_response").model_copy(update={"evidence_due_by": NOW}),
+            "EVIDENCE_PAST_DUE",
+        ),
+    ],
+)
+def test_draft_denied(item: Dispute | None, reason: str) -> None:
+    decision = ENGINE.evaluate_draft(item, NOW)
+    assert (decision.outcome, decision.reason) == ("deny", reason)

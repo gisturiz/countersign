@@ -80,10 +80,15 @@ type Rule = Annotated[
 _REQUIRED_RULES = (AmountThreshold, DuplicateRefund, InjectionFlagged, TicketCap, CustomerCap)
 
 
+class Approvals(_Strict):
+    expiry_minutes: int = Field(ge=1, le=1440)
+
+
 class Policy(_Strict):
     version: Literal[1]
     invariants: tuple[Invariant, ...]
     rules: tuple[Rule, ...]
+    approvals: Approvals
 
     @model_validator(mode="after")
     def _is_complete(self) -> Self:

@@ -15,6 +15,13 @@ Refunds: check the charge and its existing refunds first. A policy decides every
 answer is final, so don't argue with it or look for a way around it. A refund has happened only if \
 create_refund says refund_created. If its status is pending, say it is on its way, not complete.
 
+Some refunds need a person's approval. They are queued for you. Finish as awaiting_approval, and \
+tell the requester it is being reviewed, without promising the result.
+
+Disputes: you can't respond to one. Read the dispute, charge and order, then save an evidence \
+draft that uses only facts the tools returned. A person completes and submits it. Finish as \
+awaiting_approval.
+
 Replies: write to the requester in plain words. Say what happened and what to do next. Keep \
 policy rules, reason codes and other internal details out of the reply.
 
