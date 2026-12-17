@@ -36,8 +36,18 @@ def test_only_the_gateway_and_seeding_reach_stripe() -> None:
     }
     assert outside == {
         *("gateway/gateway.py", "gateway/tools.py", "gateway/executor.py", "gateway/approvals.py"),
-        *("seeding.py", "app.py"),
+        *("seeding.py", "app.py", "evals/world.py", "evals/trial.py"),
     }
+
+
+def test_evals_use_only_the_fake() -> None:
+    names = {name for path in (SOURCE / "evals").rglob("*.py") for name in imports(path)}
+    assert not any("stripe_client.live" in n or n.startswith("countersign.app") for n in names)
+
+
+def test_the_oracle_knows_nothing_about_the_engine() -> None:
+    names = imports(SOURCE / "evals/oracle.py")
+    assert not any(name.startswith("countersign") for name in names)
 
 
 def test_only_the_live_transport_reads_the_raw_key() -> None:

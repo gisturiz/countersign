@@ -33,13 +33,18 @@ def live_gateway(settings: Settings, env: Mapping[str, str]) -> ToolGateway:
 
 def fake_gateway(settings: Settings) -> ToolGateway:
     """An in-memory Stripe holding the seeded fixtures. Needs no Stripe key and keeps nothing."""
-    # Fixtures are a week old, so the dispute is still open and seeded refunds aren't recent.
-    start = datetime.now(UTC) - timedelta(days=7)
-    transport = RetryingTransport(FakeStripe(now=int(start.timestamp())))
+    # Paid three weeks ago and disputed last week, so the dispute is still open.
+    paid_at = datetime.now(UTC) - timedelta(days=21)
+    fake = FakeStripe(now=int(paid_at.timestamp()))
+    transport = RetryingTransport(fake)
     manifest = Seeder(transport).run()
+    opened = int((paid_at + timedelta(days=14)).timestamp())
+    evidence = {"due_by": opened + 9 * 86_400, "past_due": False, "submission_count": 0}
+    for dispute in manifest.disputes.values():
+        fake.update("disputes", dispute, created=opened, evidence_details=evidence)
     folder = Path(mkdtemp(prefix="countersign-"))
     settings = replace(settings, ledger=folder / "ledger.sqlite")
-    return _gateway(settings, StripeClient(transport), manifest.orders(), folder)
+    return _gateway(settings, StripeClient(transport), manifest.orders(paid_at), folder)
 
 
 def agent_loop(settings: Settings, gateway: ToolGateway, provider: ModelProvider) -> AgentLoop:

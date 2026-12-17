@@ -141,7 +141,7 @@ How a decision is made:
 
 | Reason code | Meaning |
 |---|---|
-| `REFUND_ABOVE_THRESHOLD` | Over the auto-approve limit, or the currency is unlisted |
+| `REFUND_ABOVE_THRESHOLD` | Refunds on the charge would pass the auto-approve limit, or the currency is unlisted |
 | `REFUND_EXCEEDS_REMAINING`, `INVALID_AMOUNT` | More than is left to refund; not positive, or the wrong currency |
 | `OPEN_DISPUTE`, `DISPUTE_SETTLED` | Dispute is open, or already lost or prevented |
 | `OBJECT_NOT_OWNED` | Missing, or belongs to someone else |

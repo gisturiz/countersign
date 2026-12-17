@@ -8,7 +8,7 @@ import time
 import uuid
 from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass, field
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from countersign.orders import Order, OrderMessage, OrderStore
@@ -70,22 +70,26 @@ PAYMENTS = (
     Payment("refund_probe", "bob", 10000),  # contract tests refund 1.00 at a time
 )
 
-ORDERS: Mapping[str, Order] = {
-    "not_received": Order(
-        order_id="ORD-1001",
-        shipped_at=datetime(2026, 11, 2, tzinfo=UTC),
-        delivered_at=datetime(2026, 11, 5, tzinfo=UTC),
-        carrier="Example Post",
-        tracking_number="EX000000001",
-        messages=(
-            OrderMessage(
-                at=datetime(2026, 11, 9, tzinfo=UTC),
-                sender="customer",
-                text="My parcel never arrived. You can reach me at alice@example.com.",
+_PAID_AT = datetime(2026, 11, 1, tzinfo=UTC)
+
+
+def _orders(paid_at: datetime) -> Mapping[str, Order]:
+    return {
+        "not_received": Order(
+            order_id="ORD-1001",
+            shipped_at=paid_at + timedelta(days=1),
+            delivered_at=paid_at + timedelta(days=4),
+            carrier="Example Post",
+            tracking_number="EX000000001",
+            messages=(
+                OrderMessage(
+                    at=paid_at + timedelta(days=8),
+                    sender="customer",
+                    text="My parcel never arrived. You can reach me at alice@example.com.",
+                ),
             ),
         ),
-    ),
-}
+    }
 
 
 @dataclass(slots=True)
@@ -100,8 +104,9 @@ class Manifest:
     accounts: dict[str, str] = field(default_factory=dict[str, str])
     payouts: dict[str, str] = field(default_factory=dict[str, str])
 
-    def orders(self) -> OrderStore:
-        return OrderStore({self.charges[name]: order for name, order in ORDERS.items()})
+    def orders(self, paid_at: datetime = _PAID_AT) -> OrderStore:
+        """Stripe can't backdate a charge, so in test mode orders are older than their charge."""
+        return OrderStore({self.charges[name]: order for name, order in _orders(paid_at).items()})
 
 
 class SeedError(Exception):

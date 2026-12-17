@@ -10,14 +10,17 @@ from pathlib import Path
 
 from pydantic import ValidationError
 
-from countersign.agent.providers.anthropic import AnthropicProvider
+from countersign.agent.providers import provider_for
 from countersign.agent.types import Outcome, Reason, Ticket, WriteUnclearError
 from countersign.app import agent_loop, fake_gateway, live_gateway
 from countersign.audit.log import AuditError, verify
 from countersign.config import ConfigError, load_settings, load_stripe_key
+from countersign.evals import commands as evals
 from countersign.gateway.approvals import Approval, ApprovalDesk, ApprovalQueue
 from countersign.gateway.ledger import LedgerError
 from countersign.policy.schema import PolicyError, load_policy
+from countersign.prices import cost_usd
+from countersign.telemetry import tracing
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -26,7 +29,7 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     commands.add_parser("check-config", help="validate the environment without calling Stripe")
 
-    run = commands.add_parser("run", help="work one ticket with Claude (costs money)")
+    run = commands.add_parser("run", help="work one ticket with a model (costs money)")
     run.add_argument("ticket", type=Path, help="ticket JSON file")
     run.add_argument(
         "--fake", action="store_true", help="use an in-memory Stripe with the seeded fixtures"
@@ -46,6 +49,8 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     commands.add_parser("recover", help="settle refunds whose result was lost; sends nothing")
 
+    evals.add_arguments(commands.add_parser("eval", help="measure agents on the scenario suite"))
+
     audit = commands.add_parser("audit", help="audit log tools")
     audit_commands = audit.add_subparsers(dest="audit_command", required=True)
     audit_verify = audit_commands.add_parser("verify", help="check the hash chain")
@@ -63,6 +68,9 @@ def main(argv: Sequence[str] | None = None) -> int:
         return _guarded(lambda: _decide(args.id, args.by, args.approvals_command))
     if args.command == "recover":
         return _guarded(_recover)
+    if args.command == "eval":
+        with tracing(os.environ):
+            return _guarded(lambda: evals.main(args))
     return _audit_verify(args.path, args.expect_head)
 
 
@@ -164,21 +172,24 @@ def _run(ticket_path: Path, *, fake: bool) -> int:
         return 2
     try:
         settings = load_settings(os.environ)
-        provider = AnthropicProvider(settings.model)
+        provider = provider_for(settings.model)
         gateway = fake_gateway(settings) if fake else live_gateway(settings, os.environ)
     except (ConfigError, PolicyError, LedgerError) as error:
         print(f"Refusing to start: {error}", file=sys.stderr)
         return 2
-    result = agent_loop(settings, gateway, provider).run(ticket)
+    with tracing(os.environ):
+        result = agent_loop(settings, gateway, provider).run(ticket)
     usage = result.usage
     print(f"Outcome: {result.outcome.value} ({result.reason.value})")
     if result.reason is Reason.PROVIDER_ERROR:
-        print("Claude gave no usable answer. Is ANTHROPIC_API_KEY set?", file=sys.stderr)
+        print("The model gave no usable answer. Check its API key.", file=sys.stderr)
     print(f"Steps: {result.steps}, tool calls: {result.tool_calls}")
     print(
         f"Tokens: {usage.uncached_input} input, {usage.cache_write} cache write, "
         f"{usage.cache_read} cache read, {usage.output} output"
     )
+    cost = cost_usd(result.model, usage)
+    print("Cost: unknown" if cost is None else f"Cost: about ${cost:.3f}")
     if result.reply:
         print(f"\n{result.reply}")
     if result.outcome is Outcome.AWAITING_APPROVAL:

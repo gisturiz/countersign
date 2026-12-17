@@ -2,7 +2,7 @@
 
 Reference payment-operations agent on Stripe **test mode**. The LLM proposes; a deterministic policy engine decides.
 
-**Status:** M4 built: policy engine, hooks, refund write, approvals, customer locks, recovery, evidence drafts. No evals, tracing or OpenAI provider yet. Start each milestone only when the maintainer says so.
+**Status:** M5 in progress: evals, judge, labelling, OpenAI provider and tracing are built; no published results yet. Start each milestone only when the maintainer says so.
 
 Read first: [docs/PLAN.md](docs/PLAN.md), [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
@@ -36,6 +36,8 @@ Read first: [docs/PLAN.md](docs/PLAN.md), [docs/ARCHITECTURE.md](docs/ARCHITECTU
 - Each milestone gets a `BUILD_LOG.md` entry: what changed, what surprised us, one number.
 - `FakeStripe` sits below the `Transport` seam. When it and Stripe disagree, fix the fake and add a contract test.
 - Before upgrading the Stripe SDK, read the API changelog. A test pins the API version.
+- The eval oracle must not import Countersign code. When a limit changes, change it in `evals/oracle.py` by hand.
+- Never edit files in `evals/results/`. Add a run instead.
 - Update the threat model when a trust boundary changes.
 
 ## Commands
@@ -56,9 +58,11 @@ uv run --env-file .env.seed python scripts/seed_fixtures.py   # writes to Stripe
 uv run --env-file .env pytest -m live                         # needs seeded fixtures; makes one 1.00 USD test refund
 ```
 
-Planned, not built yet:
+Evals (see [docs/EVALS.md](docs/EVALS.md)):
 
 ```bash
-uv run countersign eval --suite smoke          # M5: scripted model, free
-uv run countersign eval --suite full           # M5: costs money, ask the maintainer first
+uv run countersign eval smoke                  # scripted agents, free; run after changing policy or scenarios
+uv run countersign eval report --check
+uv run --env-file .env countersign eval run --model MODEL --max-usd N   # costs money, ask the maintainer first
+uv run --env-file .env countersign eval judge RUN                       # costs money, ask the maintainer first
 ```

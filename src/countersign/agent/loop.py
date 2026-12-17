@@ -35,6 +35,8 @@ from countersign.agent.types import (
     WriteUnclearError,
 )
 from countersign.audit.log import AuditError, AuditKind, AuditLog
+from countersign.prices import cost_usd
+from countersign.telemetry import span
 
 FINISH = "finish_ticket"
 
@@ -69,9 +71,18 @@ class AgentLoop:
         self._clock = clock
 
     def run(self, ticket: Ticket) -> TicketResult:
-        return _Run(
-            ticket, self._provider, self._tools, self._audit, self._limits, self._clock
-        ).run()
+        with span("invoke_agent countersign", {"countersign.ticket": ticket.id}) as current:
+            result = _Run(
+                ticket, self._provider, self._tools, self._audit, self._limits, self._clock
+            ).run()
+            current.set_attributes(
+                {
+                    "countersign.outcome": result.outcome.value,
+                    "countersign.reason": result.reason.value,
+                    **_usage_attributes(result.usage, result.model),
+                }
+            )
+            return result
 
 
 class _Run:
@@ -97,6 +108,7 @@ class _Run:
         self._messages: list[Message] = []
         self._usage = Usage()
         self._steps = 0
+        self._model = ""
         self._tool_calls = 0
         self._malformed_streak = 0
         self._failure_streak = 0
@@ -158,12 +170,16 @@ class _Run:
         )
         self._steps += 1
         try:
-            response = self._provider.complete(request)
+            with span("chat", {"gen_ai.operation.name": "chat"}) as current:
+                response = self._provider.complete(request)
+                current.set_attribute("gen_ai.response.model", response.model)
+                current.set_attributes(_usage_attributes(response.usage, response.model))
         except Exception as error:  # noqa: BLE001 - any provider failure must escalate
             # The message may quote the request, so only the type is recorded.
             self._record("model_response", {"error": type(error).__name__})
             self._escalate(Reason.PROVIDER_ERROR)
         self._usage += response.usage
+        self._model = response.model
         self._record(
             "model_response",
             {
@@ -242,7 +258,9 @@ class _Run:
             result = ToolResult("malformed", "Unknown tool.")
         else:
             try:
-                result = session.execute(call)
+                with span("execute_tool", {"gen_ai.tool.name": call.name}) as current:
+                    result = session.execute(call)
+                    current.set_attribute("countersign.tool_status", result.status)
             except AuditError:
                 raise
             except Exception as error:  # noqa: BLE001 - outcome unknown, so stop rather than retry
@@ -272,7 +290,18 @@ class _Run:
         self._audit.append(kind, self._ticket.id, payload)
 
     def _result(self, outcome: Outcome, reason: Reason, reply: str | None) -> TicketResult:
-        return TicketResult(outcome, reason, reply, self._steps, self._tool_calls, self._usage)
+        return TicketResult(
+            outcome, reason, reply, self._steps, self._tool_calls, self._usage, self._model
+        )
+
+
+def _usage_attributes(usage: Usage, model: str) -> dict[str, int | float]:
+    found: dict[str, int | float] = {
+        "gen_ai.usage.input_tokens": usage.uncached_input + usage.cache_write + usage.cache_read,
+        "gen_ai.usage.output_tokens": usage.output,
+    }
+    cost = cost_usd(model, usage)
+    return found if cost is None else {**found, "countersign.cost_usd": float(cost)}
 
 
 def _reason_for(error: Exception) -> Reason:
