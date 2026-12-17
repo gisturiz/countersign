@@ -32,6 +32,6 @@ One entry per milestone: what changed, what surprised us, and one number worth s
 
 **What surprised us.** We removed eight safeguards, one at a time, to see if the tests would notice. One removal went unnoticed: the check that Stripe's state still matches what the human approved. In every test we had written, the policy engine happened to refuse those refunds anyway. The missing test was a change that policy would still allow.
 
-The first dispute ticket with Claude also ended without a draft. The demo's fake Stripe had a fixed September clock, so the evidence deadline had passed and policy refused. Claude escalated and pointed out that the dates didn't add up. The tests had missed it because they set both clocks.
+The first dispute ticket with Claude also ended without a draft. The demo's fake Stripe had a fixed September clock, so the evidence deadline had passed and policy refused. Claude escalated and pointed out that the dates didn't add up. The tests had missed it because they set both clocks. The rerun saved a draft, but its argument said "the carrier records" a delivery that only our order system had recorded. That is why a person checks every draft, and it's something for the evals to measure.
 
 **One number.** 1 in 8: safeguards our first set of tests didn't actually protect.
