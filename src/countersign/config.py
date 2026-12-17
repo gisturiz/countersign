@@ -9,6 +9,7 @@ from typing import Literal
 from countersign.agent.budgets import Limits
 
 SEED_KEY = "STRIPE_SEED_KEY"
+DEFAULT_MODEL = "claude-opus-5-5"
 
 _TEST_KEY = re.compile(r"(sk|rk)_test_[A-Za-z0-9_]{8,}")
 _LIVE_KEY = re.compile(r"\s*(?:sk|rk)_live_")
@@ -51,9 +52,15 @@ class StripeTestKey:
 
 @dataclass(frozen=True, slots=True)
 class Settings:
-    stripe_key: StripeTestKey
     limits: Limits
     audit_log: Path
+    ledger: Path
+    policy: Path
+    model: str
+
+
+def load_stripe_key(env: Mapping[str, str]) -> StripeTestKey:
+    return StripeTestKey(env.get("STRIPE_API_KEY", ""))
 
 
 def load_settings(env: Mapping[str, str]) -> Settings:
@@ -62,9 +69,10 @@ def load_settings(env: Mapping[str, str]) -> Settings:
             f"{SEED_KEY} is set. The agent must not be able to read the seeding key, "
             "so keep it in .env.seed."
         )
+    if env.get("STRIPE_API_KEY"):
+        load_stripe_key(env)  # a live key is refused even when the fake Stripe would be used
     defaults = Limits()
     return Settings(
-        stripe_key=StripeTestKey(env.get("STRIPE_API_KEY", "")),
         limits=Limits(
             max_steps=_positive_int(env, "COUNTERSIGN_MAX_STEPS", defaults.max_steps),
             max_tool_calls=_positive_int(
@@ -74,6 +82,9 @@ def load_settings(env: Mapping[str, str]) -> Settings:
             max_seconds=_positive_int(env, "COUNTERSIGN_MAX_SECONDS", defaults.max_seconds),
         ),
         audit_log=Path(env.get("COUNTERSIGN_AUDIT_LOG") or "var/audit.jsonl"),
+        ledger=Path(env.get("COUNTERSIGN_LEDGER") or "var/ledger.sqlite"),
+        policy=Path(env.get("COUNTERSIGN_POLICY") or "policies/default.yaml"),
+        model=env.get("COUNTERSIGN_MODEL") or DEFAULT_MODEL,
     )
 
 

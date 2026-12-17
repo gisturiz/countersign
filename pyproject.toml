@@ -8,7 +8,9 @@ license = "Apache-2.0"
 license-files = ["LICENSE"]
 classifiers = ["Private :: Do Not Upload"]
 dependencies = [
+    "anthropic>=1,<2",
     "pydantic>=2.11,<3",
+    "pyyaml>=6,<7",
     "stripe>=17.1,<18",
 ]
 
@@ -16,7 +18,14 @@ dependencies = [
 countersign = "countersign.cli:main"
 
 [dependency-groups]
-dev = ["hypothesis>=6", "pre-commit>=4", "pyright>=1.1", "pytest>=8", "ruff>=0.12"]
+dev = [
+    "hypothesis>=6",
+    "pre-commit>=4",
+    "pyright>=1.1",
+    "pytest>=8",
+    "ruff>=0.12",
+    "types-pyyaml>=6.0.12.20261217",
+]
 
 [build-system]
 requires = ["hatchling>=1.27,<2"]

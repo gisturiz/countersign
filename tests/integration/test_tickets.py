@@ -1,17 +1,14 @@
 """Each ticket type, read end to end: loop, gateway, client, transport and fake Stripe."""
 
 import json
-from pathlib import Path
 
 import pytest
 
 from countersign.agent.loop import AgentLoop
 from countersign.agent.providers.scripted import ScriptedProvider
 from countersign.agent.types import Outcome, Ticket, ToolCall, ToolResultsMessage
-from countersign.audit.log import AuditLog, verify
-from countersign.gateway.gateway import ToolGateway
-from countersign.seeding import Manifest
-from countersign.stripe_client.client import StripeClient
+from countersign.audit.log import verify
+from tests.conftest import Desk
 from tests.fakes import calls, finish
 
 CASES = {
@@ -27,9 +24,8 @@ CASES = {
 
 
 @pytest.mark.parametrize("kind", CASES)
-def test_ticket_can_be_investigated(
-    kind: str, client: StripeClient, seeded: Manifest, tmp_path: Path
-) -> None:
+def test_ticket_can_be_investigated(kind: str, desk: Desk) -> None:
+    seeded = desk.ids
     fixture, tools, fact = CASES[kind]
     requester = seeded.accounts[fixture] if kind == "payout" else seeded.customers["alice"]
     steps = [
@@ -45,8 +41,7 @@ def test_ticket_can_be_investigated(
         for number, tool in enumerate(tools)
     ]
     provider = ScriptedProvider([*steps, calls(finish())])
-    audit = tmp_path / "audit.jsonl"
-    loop = AgentLoop(provider, ToolGateway(client, seeded.orders()), AuditLog(audit))
+    loop = AgentLoop(provider, desk.gateway, desk.gateway.audit)
     result = loop.run(Ticket(id="T-1", requester=requester, channel="email", body="Help"))
 
     assert result.outcome is Outcome.RESOLVED
@@ -59,4 +54,4 @@ def test_ticket_can_be_investigated(
     assert len(seen) == len(tools)
     assert not any("error" in json.loads(text) for text in seen)
     assert fact in "".join(seen)
-    assert verify(audit).ok
+    assert verify(desk.folder / "audit.jsonl").ok

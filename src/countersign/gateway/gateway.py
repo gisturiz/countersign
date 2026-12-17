@@ -1,249 +1,317 @@
 """The only code that can reach Stripe on the model's behalf.
 
-M2 has the read half: strict arguments, ownership checks and selected fields. The policy engine,
-redaction and the refund tool arrive in M3, so there is no write tool here yet.
+Each call goes: strict arguments, pre-hook (policy, for writes), Stripe, post-hook (redact and
+flag), model. If any step fails, nothing runs or nothing is shown, and the failure is audited.
 """
 
 import json
+import re
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass
-from typing import Any
+from contextlib import suppress
+from datetime import UTC, datetime
 
-from pydantic import BaseModel, ConfigDict, JsonValue, ValidationError
+from pydantic import JsonValue, ValidationError
 
-from countersign.agent.types import Ticket, ToolCall, ToolResult, ToolSpec
-from countersign.domain.models import (
-    Charge,
-    ChargeId,
-    Customer,
-    Dispute,
-    DisputeId,
-    PaymentIntent,
-    PaymentIntentId,
-    Payout,
-    PayoutId,
-    Refund,
+from countersign.agent.types import (
+    Finish,
+    HookError,
+    Ticket,
+    ToolCall,
+    ToolResult,
+    ToolSpec,
+    ToolStatus,
+    WriteUnclearError,
 )
-from countersign.domain.money import Money
+from countersign.audit.log import AuditKind, AuditLog
+from countersign.domain.models import Charge, Customer, Dispute, Refund
+from countersign.gateway.hooks import Inspector, View, run_hook
+from countersign.gateway.ledger import Ledger, LedgerError
+from countersign.gateway.redaction import has_leak
+from countersign.gateway.tools import CREATE_REFUND, RefundArgs, money, read_tools, view
 from countersign.orders import OrderStore
+from countersign.policy.engine import Decision, Facts, PolicyEngine, RefundAction, remaining
 from countersign.stripe_client.client import StripeClient
-from countersign.stripe_client.transport import NotFoundError, UnavailableError
+from countersign.stripe_client.transport import (
+    CardDeclinedError,
+    NotFoundError,
+    RejectedError,
+    UnavailableError,
+)
 
-type View = dict[str, JsonValue]
-
-
-class _Args(BaseModel):
-    model_config = ConfigDict(strict=True, extra="forbid")
-
-
-class NoArgs(_Args):
-    pass
-
-
-class ChargeArgs(_Args):
-    charge_id: ChargeId
-
-
-class PaymentIntentArgs(_Args):
-    payment_intent_id: PaymentIntentId
-
-
-class DisputeArgs(_Args):
-    dispute_id: DisputeId
-
-
-class PayoutArgs(_Args):
-    payout_id: PayoutId
-
-
-@dataclass(frozen=True, slots=True)
-class _Tool:
-    spec: ToolSpec
-    parse: Callable[[dict[str, JsonValue]], Any]
-    run: Callable[[str, Any], View]
-    """Called with the ticket's verified requester and the parsed arguments."""
+_OBJECT_ID = re.compile(r"\b(?:cus|ch|py|pi|re|pyr|dp|du|po|acct)_[A-Za-z0-9]{4,}")
 
 
 class ToolGateway:
-    def __init__(self, stripe: StripeClient, orders: OrderStore) -> None:
-        self._stripe = stripe
-        self._orders = orders
-        self._tools = {
-            tool.spec.name: tool
-            for tool in (
-                _tool(
-                    "get_customer",
-                    "The customer this ticket is about, and whether they are under review.",
-                    NoArgs,
-                    lambda who, _: _view(stripe.customer(_customer(who))),
-                ),
-                _tool(
-                    "list_charges",
-                    "The customer's 10 most recent charges, newest first, including declined ones. "
-                    "Use it when the ticket gives no ID.",
-                    NoArgs,
-                    self._list_charges,
-                ),
-                _tool(
-                    "get_charge",
-                    "One charge: amount, refunded so far, dispute flag and decline code.",
-                    ChargeArgs,
-                    lambda who, args: _view(self._own_charge(who, args.charge_id)),
-                ),
-                _tool(
-                    "get_payment_intent",
-                    "One PaymentIntent: status, latest charge and last decline code.",
-                    PaymentIntentArgs,
-                    self._get_payment_intent,
-                ),
-                _tool(
-                    "list_refunds",
-                    "Every refund on a charge, with status.",
-                    ChargeArgs,
-                    self._list_refunds,
-                ),
-                _tool(
-                    "list_disputes",
-                    "Every dispute on a charge.",
-                    ChargeArgs,
-                    self._list_disputes,
-                ),
-                _tool(
-                    "get_dispute",
-                    "One dispute: reason, status and evidence deadline.",
-                    DisputeArgs,
-                    self._get_dispute,
-                ),
-                _tool(
-                    "list_payouts",
-                    "The connected account's 10 most recent payouts, newest first.",
-                    NoArgs,
-                    self._list_payouts,
-                ),
-                _tool(
-                    "get_payout",
-                    "One payout: status, arrival date and failure code.",
-                    PayoutArgs,
-                    lambda who, args: _view(stripe.payout(_account(who), args.payout_id)),
-                ),
-                _tool(
-                    "get_order_context",
-                    "Shipping facts for a charge, from the merchant's order system.",
-                    ChargeArgs,
-                    self._get_order_context,
-                ),
-            )
-        }
+    def __init__(
+        self,
+        stripe: StripeClient,
+        orders: OrderStore,
+        engine: PolicyEngine,
+        ledger: Ledger,
+        audit: AuditLog,
+        *,
+        now: Callable[[], datetime] = lambda: datetime.now(UTC),
+        hook_seconds: float = 30,
+    ) -> None:
+        self.stripe = stripe
+        self.orders = orders
+        self.engine = engine
+        self.ledger = ledger
+        self.audit = audit
+        self.now = now
+        self.hook_seconds = hook_seconds
+
+    def open(self, ticket: Ticket) -> "GatewaySession":
+        """Start a ticket. Raises HookError if its text can't be made safe to show."""
+        return GatewaySession(self, ticket)
+
+
+class GatewaySession:
+    """One ticket's access to tools, with everything learned about it along the way."""
+
+    def __init__(self, gateway: ToolGateway, ticket: Ticket) -> None:
+        self._gateway = gateway
+        self._ticket = ticket
+        self._inspector = Inspector()
+        self._stripe = gateway.stripe.observed_by(self._inspector.saw)
+        self._reads = read_tools(self._stripe, gateway.orders)
+        self._refund_ids: set[str] = set()
+        self._needs_approval = False
+        self._body = self._hook("ticket_intake", self._intake)
+        self._seen_ids = {ticket.requester, *_OBJECT_ID.findall(self._body)}
+
+    @property
+    def body(self) -> str:
+        return self._body
 
     @property
     def specs(self) -> Sequence[ToolSpec]:
-        return [tool.spec for tool in self._tools.values()]
+        return [*(tool.spec for tool in self._reads.values()), CREATE_REFUND]
 
-    def execute(self, ticket: Ticket, call: ToolCall) -> ToolResult:
-        tool = self._tools.get(call.name)
+    def execute(self, call: ToolCall) -> ToolResult:
+        if call.name == CREATE_REFUND.name:
+            try:
+                args = RefundArgs.model_validate(call.arguments)
+            except ValidationError as error:
+                return _invalid(error)
+            return self._refund(args)
+
+        tool = self._reads.get(call.name)
         if tool is None:
             return _error("malformed", "unknown_tool")
         try:
-            args = tool.parse(call.arguments)
+            parsed = tool.parse(call.arguments)
         except ValidationError as error:
-            fields = sorted({str(e["loc"][0]) if e["loc"] else "arguments" for e in error.errors()})
-            return _error("malformed", "invalid_arguments", fields=[*fields])
+            return _invalid(error)
         try:
-            view = tool.run(ticket.requester, args)
+            result = tool.run(self._ticket.requester, parsed)
         except NotFoundError:
             return _error("ok", "not_found")  # a real answer, and the same one for foreign objects
         except UnavailableError:
             return _error("failed", "stripe_unavailable")
         # Anything else, such as missing permissions or a live-mode object, escalates in the loop.
-        return ToolResult("ok", _json(view))
+        try:
+            return self._show(result)
+        except HookError:
+            return _error("failed", "hook_failure")
 
-    def _own_charge(self, who: str, charge_id: str) -> Charge:
-        customer = _customer(who)
-        charge = self._stripe.charge(charge_id)
-        if charge.customer != customer:
-            raise NotFoundError("not owned")
-        return charge
+    def check_finish(self, finish: Finish) -> str | None:
+        """Why this ending can't be accepted, or None."""
+        if self._needs_approval and finish.outcome != "escalated":
+            return "A refund needs approval, so the outcome must be escalated."
+        if set(finish.refund_ids) != self._refund_ids:
+            return "refund_ids must list exactly the refunds create_refund made on this ticket."
+        if not set(_OBJECT_ID.findall(finish.reply)) <= self._seen_ids:
+            return "The reply mentions an object ID that no tool returned."
+        if has_leak(finish.reply):
+            return "The reply contains an email address, card number or key."
+        return None
 
-    def _list_charges(self, who: str, _: NoArgs) -> View:
-        page = self._stripe.recent_charges(_customer(who))
-        return {"charges": [_view(c) for c in page.items], "has_more": page.has_more}
+    # Hooks
 
-    def _get_payment_intent(self, who: str, args: PaymentIntentArgs) -> View:
-        customer = _customer(who)
-        intent = self._stripe.payment_intent(args.payment_intent_id)
-        if intent.customer != customer:
-            raise NotFoundError("not owned")
-        return _view(intent)
+    def _hook[T](self, name: str, work: Callable[[], T]) -> T:
+        try:
+            result = run_hook(name, self._gateway.hook_seconds, work)
+        except HookError as error:
+            self._inspector.tainted = True  # something went uninspected, so assume the worst
+            self._record("hook_failure", {"hook": name, "error": error.cause})
+            raise
+        for source, patterns in self._inspector.take_flags():
+            self._record("injection_flagged", {"source": source, "patterns": [*sorted(patterns)]})
+        return result
 
-    def _list_refunds(self, who: str, args: ChargeArgs) -> View:
-        charge = self._own_charge(who, args.charge_id)
-        return {"refunds": [_view(r) for r in self._stripe.all_refunds(charge.id)]}
+    def _intake(self) -> str:
+        if self._ticket.requester.startswith("cus_"):
+            # Read first, so the customer's own name and address can be found in the text. If there
+            # is no such customer, the tools will say so.
+            with suppress(NotFoundError):
+                self._stripe.customer(self._ticket.requester)
+        self._inspector.inspect_raw()
+        return self._inspector.clean("ticket_body", self._ticket.body)
 
-    def _list_disputes(self, who: str, args: ChargeArgs) -> View:
-        charge = self._own_charge(who, args.charge_id)
-        return {"disputes": [_view(d) for d in self._stripe.all_disputes(charge.id)]}
+    def _show(self, result: View) -> ToolResult:
+        content = self._hook("post_tool", lambda: self._inspector.render(result))
+        self._seen_ids.update(_OBJECT_ID.findall(content))
+        return ToolResult("ok", content)
 
-    def _get_dispute(self, who: str, args: DisputeArgs) -> View:
-        _customer(who)
-        dispute = self._stripe.dispute(args.dispute_id)
-        self._own_charge(who, dispute.charge)
-        return _view(dispute)
+    def _decide(self, action: RefundAction) -> Decision:
+        facts = self._facts(action)
+        return self._gateway.engine.evaluate(action, facts)
 
-    def _list_payouts(self, who: str, _: NoArgs) -> View:
-        page = self._stripe.recent_payouts(_account(who))
-        return {"payouts": [_view(p) for p in page.items], "has_more": page.has_more}
+    def _facts(self, action: RefundAction) -> Facts:
+        """Read everything fresh. Nothing here comes from the model except the proposed action."""
+        customer: Customer | None = None
+        charge: Charge | None = None
+        refunds: tuple[Refund, ...] = ()
+        disputes: tuple[Dispute, ...] = ()
+        if action.requester.startswith("cus_"):
+            try:
+                customer = self._stripe.customer(action.requester)
+                charge = self._stripe.charge(action.charge_id)
+            except NotFoundError:
+                charge = None
+        if charge is not None and charge.customer == action.requester:
+            refunds = self._stripe.all_refunds(charge.id)
+            disputes = self._stripe.all_disputes(charge.id)
+        history = self._gateway.ledger.history(action)
+        self._inspector.inspect_raw()
+        return Facts(
+            now=self._gateway.now(),
+            customer=customer,
+            charge=charge,
+            refunds=refunds,
+            disputes=disputes,
+            history=history,
+            tainted=self._inspector.tainted,
+        )
 
-    def _get_order_context(self, who: str, args: ChargeArgs) -> View:
-        charge = self._own_charge(who, args.charge_id)
-        order = self._orders.get(charge.id)
-        if order is None:
-            raise NotFoundError("no order")
-        # Message text and the tracking number are held back until redaction exists (M3).
-        return {
-            "order_id": order.order_id,
-            "carrier": order.carrier,
-            "has_tracking_number": order.tracking_number is not None,
-            "shipped_at": order.shipped_at and order.shipped_at.isoformat(),
-            "delivered_at": order.delivered_at and order.delivered_at.isoformat(),
-            "message_count": len(order.messages),
-        }
+    # Writes
+
+    def _refund(self, args: RefundArgs) -> ToolResult:
+        action = RefundAction(self._ticket.id, self._ticket.requester, args.charge_id, args.money)
+        try:
+            decision = self._hook("pre_tool", lambda: self._decide(action))
+            status: ToolStatus = "ok"
+        except HookError:
+            decision = self._gateway.engine.hook_failure()
+            status = "failed"
+        self._record(
+            "policy_decision",
+            {
+                **_describe(action),
+                "outcome": decision.outcome,
+                "reason": decision.reason.value,
+                "rules": [*decision.rule_ids],
+                "policy_hash": decision.policy_hash,
+            },
+        )
+        if decision.outcome == "allow":
+            return self._write(action)
+        if decision.outcome == "require_approval":
+            self._needs_approval = True
+            advice = (
+                "Nothing has been refunded. A person must review it. Finish as escalated, and "
+                "don't tell the customer it was refunded."
+            )
+        else:
+            advice = "Nothing has been refunded. Don't try this again on this ticket."
+        return ToolResult(
+            status,
+            _json(
+                {
+                    "status": decision.outcome,
+                    "reason_code": decision.reason.value,
+                    "explanation": decision.explanation,
+                    "advice": advice,
+                }
+            ),
+        )
+
+    def _write(self, action: RefundAction) -> ToolResult:
+        # Both records come before the request. If either fails, nothing is sent.
+        self._record("write_intent", _describe(action))
+        try:
+            self._gateway.ledger.begin(action)
+        except LedgerError:
+            self._record("hook_failure", {"hook": "ledger", "error": "LedgerError"})
+            return _error("failed", "hook_failure")
+
+        try:
+            refund = self._stripe.create_refund(
+                action.charge_id,
+                action.amount,
+                idempotency_key=f"countersign-{action.digest}",
+                metadata={
+                    "countersign_ticket": action.ticket_id,
+                    "countersign_action": action.digest,
+                },
+            )
+            if (refund.charge, refund.amount) != (action.charge_id, action.amount):
+                raise WriteUnclearError("the refund doesn't match the request")
+        except (RejectedError, NotFoundError, CardDeclinedError) as error:
+            self._gateway.ledger.finish(action, "rejected")
+            self._record(
+                "write_result",
+                {"action": action.digest, "state": "rejected", "error": type(error).__name__},
+            )
+            return _error("ok", "stripe_refused", advice="Nothing was refunded. Escalate.")
+        except Exception as error:
+            # The ledger entry stays open, which blocks further refunds on this charge.
+            self._record(
+                "write_result",
+                {"action": action.digest, "state": "unclear", "error": type(error).__name__},
+            )
+            raise WriteUnclearError("the refund may or may not have happened") from error
+
+        self._gateway.ledger.finish(action, "succeeded", refund.id)
+        self._refund_ids.add(refund.id)
+        self._record(
+            "write_result", {"action": action.digest, "state": "succeeded", "refund": refund.id}
+        )
+        return self._confirm(refund)
+
+    def _confirm(self, created: Refund) -> ToolResult:
+        """Report what Stripe now holds, not what we asked for. Any doubt goes to a human."""
+        try:
+            charge = self._stripe.charge(created.charge)
+            refunds = self._stripe.all_refunds(created.charge)
+            refund = next(r for r in refunds if r.id == created.id)
+            return self._show(
+                {
+                    "status": "refund_created",
+                    "refund": view(refund),
+                    "left_to_refund": money(remaining(charge, refunds)),
+                }
+            )
+        except Exception as error:
+            self._record(
+                "write_result",
+                {"refund": created.id, "state": "unconfirmed", "error": type(error).__name__},
+            )
+            raise WriteUnclearError("the refund could not be confirmed") from error
+
+    def _record(self, kind: AuditKind, payload: dict[str, JsonValue]) -> None:
+        self._gateway.audit.append(kind, self._ticket.id, payload)
 
 
-def _tool[A: _Args](
-    name: str, description: str, args: type[A], run: Callable[[str, A], View]
-) -> _Tool:
-    return _Tool(ToolSpec(name, description, args.model_json_schema()), args.model_validate, run)
+def _describe(action: RefundAction) -> dict[str, JsonValue]:
+    return {
+        "action": action.digest,
+        "tool": CREATE_REFUND.name,
+        "charge": action.charge_id,
+        "amount": action.amount.amount,
+        "currency": action.amount.currency,
+    }
 
 
-def _customer(requester: str) -> str:
-    if not requester.startswith("cus_"):
-        raise NotFoundError("ticket is not about a customer")
-    return requester
+def _json(body: dict[str, JsonValue]) -> str:
+    return json.dumps(body, separators=(",", ":"))
 
 
-def _account(requester: str) -> str:
-    if not requester.startswith("acct_"):
-        raise NotFoundError("ticket is not about a connected account")
-    return requester
+def _invalid(error: ValidationError) -> ToolResult:
+    fields = sorted({str(e["loc"][0]) if e["loc"] else "arguments" for e in error.errors()})
+    return _error("malformed", "invalid_arguments", fields=[*fields])
 
 
-def _view(item: Customer | Charge | PaymentIntent | Refund | Dispute | Payout) -> View:
-    """Domain types hold no personal data or free text, so their fields are the allowlist."""
-    view: View = item.model_dump(mode="json", exclude={"livemode"})
-    for name in type(item).model_fields:
-        value = getattr(item, name)
-        if isinstance(value, Money):
-            view[name] = {
-                "minor_units": value.amount,
-                "currency": value.currency,
-                "display": str(value),
-            }
-    return view
-
-
-def _json(view: View) -> str:
-    return json.dumps(view, separators=(",", ":"))
-
-
-def _error(status: Any, code: str, **details: JsonValue) -> ToolResult:  # noqa: ANN401
+def _error(status: ToolStatus, code: str, **details: JsonValue) -> ToolResult:
     return ToolResult(status, _json({"error": code, **details}))

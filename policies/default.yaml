@@ -1,0 +1,38 @@
+# What Countersign may do without a human. Loaded and checked at startup.
+version: 1
+
+# Fixed safety rails. All of them must be listed, or startup fails.
+invariants:
+  - customer_owns_object
+  - no_write_if_customer_flagged
+  - no_refund_on_disputed_charge
+  - refund_within_remaining
+  - no_repeat_in_ticket
+  - no_write_while_unresolved
+
+# Tunable rules. At least one of each type (and each cap scope) must be present.
+# The strictest matching outcome wins: deny, then require_approval, then allow.
+rules:
+  - id: refund-threshold
+    type: amount_threshold
+    action: create_refund
+    auto_approve_max: {usd: 10000, eur: 10000, jpy: 15000} # minor units; unlisted => not automatic
+    outcome: require_approval
+  - id: cross-ticket-duplicate # same charge, same amount
+    type: duplicate_refund
+    window_hours: 24
+    outcome: require_approval
+  - id: tainted-ticket
+    type: injection_flagged
+    outcome: require_approval
+  - id: ticket-cap
+    type: action_cap
+    scope: ticket
+    max_writes: 2
+    outcome: deny
+  - id: customer-cap
+    type: action_cap
+    scope: customer
+    window_minutes: 60
+    max_writes: 3
+    outcome: deny

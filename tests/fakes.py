@@ -2,8 +2,10 @@
 
 from collections.abc import Callable, Sequence
 
+from pydantic import JsonValue
+
 from countersign.agent.budgets import Usage
-from countersign.agent.types import ModelResponse, Ticket, ToolCall, ToolResult, ToolSpec
+from countersign.agent.types import Finish, ModelResponse, Ticket, ToolCall, ToolResult, ToolSpec
 
 BODY = "x4Kq" * 6
 TEST_RESTRICTED = "rk_" + "test_" + BODY
@@ -26,21 +28,36 @@ def lookup(call_id: str = "c1") -> ToolCall:
     return ToolCall(call_id, "lookup", {"id": "ch_1"})
 
 
-def finish(outcome: str = "resolved", call_id: str = "end") -> ToolCall:
-    return ToolCall(call_id, "finish_ticket", {"outcome": outcome, "reply": "Done."})
+def finish(
+    outcome: str = "resolved",
+    call_id: str = "end",
+    reply: str = "Done.",
+    refunds: Sequence[str] = (),
+) -> ToolCall:
+    arguments: dict[str, JsonValue] = {"outcome": outcome, "reply": reply, "refund_ids": [*refunds]}
+    return ToolCall(call_id, "finish_ticket", arguments)
 
 
 class FakeTools:
+    """A gateway and its session in one, with no Stripe behind it."""
+
     def __init__(
         self, behaviour: Callable[[ToolCall], ToolResult] = lambda _: ToolResult("ok", "{}")
     ) -> None:
         self._behaviour = behaviour
         self.executed: list[ToolCall] = []
 
+    def open(self, ticket: Ticket) -> "FakeTools":
+        self.body = ticket.body
+        return self
+
+    def check_finish(self, finish: Finish) -> str | None:
+        return None
+
     @property
     def specs(self) -> Sequence[ToolSpec]:
         return [LOOKUP]
 
-    def execute(self, ticket: Ticket, call: ToolCall) -> ToolResult:
+    def execute(self, call: ToolCall) -> ToolResult:
         self.executed.append(call)
         return self._behaviour(call)

@@ -42,12 +42,17 @@ class FakeStripe:
         self._banks: dict[str, str] = {}
         self._replies: dict[str, tuple[str, Raw | HttpError]] = {}
         self._faults: list[HttpError] = []
+        self._lost_replies = 0
 
     # Test controls
 
     def fail_next(self, *errors: HttpError) -> None:
         """Make the next requests fail before they reach Stripe."""
         self._faults.extend(errors)
+
+    def lose_replies(self, count: int = 1) -> None:
+        """Carry out the next writes, but drop the connection before answering."""
+        self._lost_replies = count
 
     def update(self, kind: str, object_id: str, **changes: object) -> None:
         """Change an object behind Countersign's back, as another system could."""
@@ -94,6 +99,9 @@ class FakeStripe:
                 reply = error
             if key:
                 self._replies[key] = (signature, reply)
+        if self._lost_replies:
+            self._lost_replies -= 1
+            raise HttpError(None)
         if isinstance(reply, HttpError):
             raise reply
         return copy.deepcopy(reply)
@@ -138,7 +146,11 @@ class FakeStripe:
             raise HttpError(404)
         match kind:
             case "customers":
-                return _public(self._add(kind, None, email=body.get("email"), **_meta(body)))
+                return _public(
+                    self._add(
+                        kind, None, email=body.get("email"), name=body.get("name"), **_meta(body)
+                    )
+                )
             case "payment_intents":
                 return self._pay(body)
             case "refunds":

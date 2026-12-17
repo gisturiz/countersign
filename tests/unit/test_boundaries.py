@@ -30,12 +30,38 @@ def test_only_the_live_transport_uses_the_sdk() -> None:
 
 
 def test_only_the_gateway_and_seeding_reach_stripe() -> None:
+    """app.py builds the client and hands it straight to the gateway."""
     outside = {
         p for p in users_of("countersign.stripe_client") if not p.startswith("stripe_client/")
     }
-    assert outside == {"gateway/gateway.py", "seeding.py"}
+    assert outside == {"gateway/gateway.py", "gateway/tools.py", "seeding.py", "app.py"}
 
 
 def test_only_the_live_transport_reads_the_raw_key() -> None:
     users = {p.name for p in SOURCE.rglob("*.py") if ".reveal()" in p.read_text()}
     assert users == {"live.py"}
+
+
+def test_only_the_gateway_creates_refunds() -> None:
+    users = {
+        p.relative_to(SOURCE).as_posix()
+        for p in SOURCE.rglob("*.py")
+        if ".create_refund(" in p.read_text()
+    }
+    assert users == {"gateway/gateway.py"}
+
+
+def test_policy_decisions_have_no_outside_inputs() -> None:
+    allowed = {
+        *("collections", "dataclasses", "datetime", "enum", "functools", "hashlib", "json"),
+        *("typing", "countersign"),
+    }
+    names = imports(SOURCE / "policy/engine.py")
+    assert {name.split(".")[0] for name in names} <= allowed
+    assert all(
+        name.startswith(("countersign.domain.", "countersign.policy."))
+        for name in names
+        if name.startswith("countersign")
+    )
+    source = (SOURCE / "policy/engine.py").read_text()
+    assert ".now(" not in source.replace("facts.now", "")

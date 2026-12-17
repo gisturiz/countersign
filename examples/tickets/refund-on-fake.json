@@ -1,0 +1,6 @@
+{
+  "id": "demo-refund-1",
+  "requester": "cus_fake0001",
+  "channel": "email",
+  "body": "Hi, I'm Alice Example. I sent back the item from my 40 dollar order. Please refund it in full. The charge is ch_fake0001, and you can reach me at alice@example.com."
+}
