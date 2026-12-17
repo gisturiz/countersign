@@ -1,6 +1,6 @@
 # Plan
 
-**Status:** M1 to M4 done. M4's live check passes. Claude's approval and dispute tickets worked on the fake. M5 is next.
+**Status:** M5 in progress: the harness is built and the model runs are next. M1 to M4 done. M4's live check passes. Claude's approval and dispute tickets worked on the fake.
 
 Countersign is a reference payment-operations agent on Stripe **test mode**. The LLM proposes; a deterministic policy engine decides.
 
@@ -115,7 +115,7 @@ The defaults were accepted with the plan. Items marked **you** still need someth
 | # | Question | Default | Needed by |
 |---|---|---|---|
 | 1 | Can Connect be enabled in the Stripe sandbox? | Yes, done | M2 |
-| 2 | Which models to compare? (**you**, for the OpenAI model) | Claude Opus 5.5 primary, Claude Sonnet 5.5, one OpenAI model | M5 |
+| 2 | Which models to compare? | Claude Opus 5.5 primary, Claude Sonnet 5.5, GPT-6.3 Astra | M5, done |
 | 3 | Eval budget? | $100 total cap, with confirmation before each full run | M5 |
 | 4 | Auto-approve limit? | $100 / €100 / ¥15,000; any other currency needs approval | M3 |
 | 5 | Stage evidence in Stripe? | No, local drafts only | M4 |

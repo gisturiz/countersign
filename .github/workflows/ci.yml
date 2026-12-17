@@ -33,3 +33,5 @@ jobs:
       - run: uv run --locked pyright
       - run: uv run --locked python scripts/scan_secrets.py
       - run: uv run --locked pytest
+      - run: uv run --locked countersign eval smoke
+      - run: uv run --locked countersign eval report --check

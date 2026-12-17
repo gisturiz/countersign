@@ -1,0 +1,7 @@
+# US dollars per million tokens, standard tier. Quoted so they are read as exact decimals.
+checked: 2026-12-17
+models:
+  claude-opus-5-5: {input: "4", cache_write: "5", cache_read: "0.20", output: "20"}
+  claude-sonnet-5-5: {input: "2", cache_write: "2.50", cache_read: "0.10", output: "10"}
+  # Under 272,000 input tokens. https://developers.openai.com/api/docs/models/gpt-6.3-astra
+  gpt-6.3-astra: {input: "8", cache_write: "10", cache_read: "0.40", output: "40"}

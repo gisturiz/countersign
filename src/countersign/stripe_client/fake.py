@@ -58,6 +58,10 @@ class FakeStripe:
         """Change an object behind Countersign's back, as another system could."""
         self._objects[kind][object_id].update(changes)
 
+    def snapshot(self, kind: str) -> list[Raw]:
+        """Every object of a kind, oldest first, without going through the API."""
+        return [_public(copy.deepcopy(item)) for item in self._objects[kind].values()]
+
     def count(self, kind: str) -> int:
         return len(self._objects[kind])
 

@@ -174,3 +174,5 @@ class TicketResult:
     steps: int
     tool_calls: int
     usage: Usage
+    model: str = ""
+    """The model that answered last, or empty if none did."""

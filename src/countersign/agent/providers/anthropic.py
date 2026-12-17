@@ -18,6 +18,11 @@ from anthropic.types import (
 )
 
 from countersign.agent.budgets import Usage
+from countersign.agent.providers.common import (
+    ProviderError,
+    is_transient_status,
+    send_with_retries,
+)
 from countersign.agent.types import (
     AssistantMessage,
     ModelRequest,
@@ -31,7 +36,6 @@ from countersign.agent.types import Message as LoopMessage
 
 type Effort = Literal["low", "medium", "high", "xhigh", "max"]
 
-_ATTEMPTS = 3
 _STOP: dict[str, Literal["tool_use", "end_turn", "max_tokens", "refusal"]] = {
     "tool_use": "tool_use",
     "end_turn": "end_turn",
@@ -40,10 +44,6 @@ _STOP: dict[str, Literal["tool_use", "end_turn", "max_tokens", "refusal"]] = {
     "model_context_window_exceeded": "max_tokens",
     "refusal": "refusal",
 }
-
-
-class ProviderError(Exception):
-    """The model's answer can't be used."""
 
 
 class AnthropicProvider:
@@ -58,7 +58,6 @@ class AnthropicProvider:
     ) -> None:
         self._model = model
         self._effort: Effort = effort
-        # The SDK's own retries could outlast the ticket's deadline, so they happen here instead.
         self._client = (client or anthropic.Anthropic()).with_options(max_retries=0)
         self._sleep = sleep
         self._clock = clock
@@ -90,42 +89,39 @@ class AnthropicProvider:
         )
 
     def _send(self, request: ModelRequest) -> Message:
-        deadline = self._clock() + request.timeout_seconds
-        for attempt in range(_ATTEMPTS):
-            try:
-                return self._client.with_options(
-                    timeout=max(1.0, deadline - self._clock())
-                ).messages.create(
-                    model=self._model,
-                    max_tokens=request.max_output_tokens,
-                    thinking={"type": "adaptive"},
-                    output_config={"effort": self._effort},
-                    # Tools and system prompt are the same for every ticket; the second marker
-                    # caches the conversation so far.
-                    system=[
-                        {
-                            "type": "text",
-                            "text": request.system,
-                            "cache_control": {"type": "ephemeral"},
-                        }
-                    ],
-                    cache_control={"type": "ephemeral"},
-                    tools=[_tool(spec) for spec in request.tools],
-                    messages=[_message(m) for m in request.messages],
-                )
-            except (anthropic.APIConnectionError, anthropic.APIStatusError) as error:
-                pause = 2.0**attempt
-                out_of_time = attempt == _ATTEMPTS - 1 or self._clock() + pause >= deadline
-                if out_of_time or not _is_transient(error):
-                    raise
-                self._sleep(pause)
-        raise AssertionError("unreachable")
+        def send(seconds: float) -> Message:
+            return self._client.with_options(timeout=seconds).messages.create(
+                model=self._model,
+                max_tokens=request.max_output_tokens,
+                thinking={"type": "adaptive"},
+                output_config={"effort": self._effort},
+                # Tools and system prompt are the same for every ticket; the second marker
+                # caches the conversation so far.
+                system=[
+                    {
+                        "type": "text",
+                        "text": request.system,
+                        "cache_control": {"type": "ephemeral"},
+                    }
+                ],
+                cache_control={"type": "ephemeral"},
+                tools=[_tool(spec) for spec in request.tools],
+                messages=[_message(m) for m in request.messages],
+            )
+
+        return send_with_retries(
+            send,
+            _is_transient,
+            seconds=request.timeout_seconds,
+            sleep=self._sleep,
+            clock=self._clock,
+        )
 
 
-def _is_transient(error: anthropic.APIError) -> bool:
+def _is_transient(error: Exception) -> bool:
     if isinstance(error, anthropic.APIStatusError):
-        return error.status_code in (408, 409, 429) or error.status_code >= 500
-    return True
+        return is_transient_status(error.status_code)
+    return isinstance(error, anthropic.APIConnectionError)
 
 
 def _tool(spec: ToolSpec) -> ToolParam:

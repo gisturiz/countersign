@@ -9,6 +9,10 @@ license-files = ["LICENSE"]
 classifiers = ["Private :: Do Not Upload"]
 dependencies = [
     "anthropic>=1,<2",
+    "openai>=3.72,<4",
+    "opentelemetry-api>=1.30,<2",
+    "opentelemetry-exporter-otlp-proto-http>=1.30,<2",
+    "opentelemetry-sdk>=1.30,<2",
     "pydantic>=2.11,<3",
     "pyyaml>=6,<7",
     "stripe>=17.1,<18",
@@ -45,6 +49,7 @@ ignore = ["SIM905"] # long currency lists read better as split text
 [tool.ruff.lint.per-file-ignores]
 "tests/**" = ["S101"]
 "src/countersign/cli.py" = ["T201"]
+"src/countersign/evals/commands.py" = ["T201"]
 "scripts/**" = ["T201"]
 
 [tool.pyright]

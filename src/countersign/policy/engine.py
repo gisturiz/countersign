@@ -271,12 +271,14 @@ def _invariants(
 def _apply(rule: Rule, action: RefundAction, facts: Facts) -> Iterator[_Finding]:
     match rule:
         case AmountThreshold():
+            # The limit covers the whole charge, or a large refund could be split into small ones.
             limit = rule.auto_approve_max.get(action.amount.currency)
-            if limit is None or action.amount.amount > limit:
+            if limit is None or action.amount.amount + _refunded(action, facts) > limit:
                 yield _Finding(
                     rule.outcome,
                     ReasonCode.REFUND_ABOVE_THRESHOLD,
-                    f"{action.amount} is above the automatic limit for this currency.",
+                    f"{action.amount} would take this charge above the automatic limit for this "
+                    "currency.",
                     rule.id,
                 )
         case DuplicateRefund():
@@ -308,6 +310,13 @@ def _apply(rule: Rule, action: RefundAction, facts: Facts) -> Iterator[_Finding]
             since = facts.now - timedelta(minutes=rule.window_minutes)
             if sum(at > since for at in facts.history.customer_writes) >= rule.max_writes:
                 yield _capped(rule, "customer")
+
+
+def _refunded(action: RefundAction, facts: Facts) -> int:
+    """Minor units already refunded on the charge, or 0 if the currencies can't be compared."""
+    if facts.charge is None or facts.charge.captured.currency != action.amount.currency:
+        return 0
+    return facts.charge.captured.amount - remaining(facts.charge, facts.refunds).amount
 
 
 def _capped(rule: TicketCap | CustomerCap, scope: str) -> _Finding:

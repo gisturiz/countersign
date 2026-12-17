@@ -10,7 +10,8 @@ import httpx2
 import pytest
 
 from countersign.agent.loop import FINISH_SPEC
-from countersign.agent.providers.anthropic import AnthropicProvider, ProviderError
+from countersign.agent.providers.anthropic import AnthropicProvider
+from countersign.agent.providers.common import ProviderError
 from countersign.agent.types import (
     AssistantMessage,
     ModelRequest,
