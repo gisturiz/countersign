@@ -67,6 +67,7 @@ PAYMENTS = (
     ),
     Payment("bobs_charge", "bob", 4500),
     Payment("flagged_paid", "flagged", 2000),
+    Payment("refund_probe", "bob", 10000),  # contract tests refund 1.00 at a time
 )
 
 ORDERS: Mapping[str, Order] = {

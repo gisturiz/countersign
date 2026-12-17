@@ -27,6 +27,11 @@ type AuditKind = Literal[
     "ticket_started",
     "model_response",
     "tool_proposed",
+    "injection_flagged",
+    "policy_decision",
+    "write_intent",
+    "write_result",
+    "hook_failure",
     "tool_result",
     "ticket_finished",
 ]

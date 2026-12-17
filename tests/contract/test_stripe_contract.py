@@ -12,8 +12,9 @@ from typing import Any
 
 import pytest
 
-from countersign.config import load_settings
+from countersign.config import load_settings, load_stripe_key
 from countersign.domain.models import Charge
+from countersign.domain.money import Money
 from countersign.seeding import Manifest, Seeder
 from countersign.stripe_client.client import StripeClient
 from countersign.stripe_client.fake import FakeStripe
@@ -21,6 +22,7 @@ from countersign.stripe_client.live import LiveTransport
 from countersign.stripe_client.transport import (
     HttpError,
     NotFoundError,
+    RejectedError,
     RetryingTransport,
     Transport,
 )
@@ -41,7 +43,8 @@ def backend(request: pytest.FixtureRequest) -> Backend:
         transport: Transport = FakeStripe()
         ids = Seeder(RetryingTransport(transport), sleep=lambda _: None).run()
     else:
-        transport = LiveTransport(load_settings(os.environ).stripe_key)
+        load_settings(os.environ)
+        transport = LiveTransport(load_stripe_key(os.environ))
         ids = Manifest(**json.loads(MANIFEST.read_text()))
     return Backend(transport, StripeClient(RetryingTransport(transport)), ids)
 
@@ -125,6 +128,34 @@ def test_failed_payout(backend: Backend) -> None:
     payout = backend.client.payout(account, backend.ids.payouts["account_closed"])
     assert (payout.status, payout.failure_code) == ("failed", "account_closed")
     assert backend.client.recent_payouts(account).items == (payout,)
+
+
+def test_refund_write_is_idempotent(backend: Backend) -> None:
+    charge_id = backend.ids.charges.get("refund_probe")
+    if charge_id is None:
+        pytest.skip("seeded before M3; run scripts/seed_fixtures.py again")
+    before = backend.client.charge(charge_id).refunded.amount
+    key, amount = f"contract-{os.urandom(8).hex()}", Money(amount=100, currency="usd")
+    made = [
+        backend.client.create_refund(
+            charge_id, amount, idempotency_key=key, metadata={"countersign_ticket": "contract"}
+        )
+        for _ in range(2)
+    ]
+    assert made[0].id == made[1].id
+    assert (made[0].charge, made[0].amount) == (charge_id, amount)
+    assert made[0].id in {refund.id for refund in backend.client.all_refunds(charge_id)}
+    assert backend.client.charge(charge_id).refunded.amount == before + 100
+
+
+def test_over_refund_is_refused(backend: Backend) -> None:
+    with pytest.raises(RejectedError):
+        backend.client.create_refund(
+            backend.ids.charges["fully_refunded"],
+            Money(amount=100, currency="usd"),
+            idempotency_key=os.urandom(8).hex(),
+            metadata={},
+        )
 
 
 @pytest.mark.live

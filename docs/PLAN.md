@@ -1,6 +1,6 @@
 # Plan
 
-**Status:** M1 and M2 done, including all live checks in Stripe test mode. M3 is next.
+**Status:** M1 to M3 done. M3's refund write is tested on the fake; its live contract test still has to be run. M4 is next.
 
 Countersign is a reference payment-operations agent on Stripe **test mode**. The LLM proposes; a deterministic policy engine decides.
 

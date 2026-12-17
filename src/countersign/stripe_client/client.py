@@ -1,6 +1,6 @@
-"""Typed reads from Stripe. Turns raw JSON into domain objects, or fails."""
+"""Typed access to Stripe. Turns raw JSON into domain objects, or fails."""
 
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime
 
@@ -35,8 +35,15 @@ class Page[T]:
 
 
 class StripeClient:
-    def __init__(self, transport: Transport) -> None:
+    def __init__(
+        self, transport: Transport, *, observe: Callable[[Raw], None] = lambda _: None
+    ) -> None:
         self._transport = transport
+        self._observe = observe
+
+    def observed_by(self, observe: Callable[[Raw], None]) -> "StripeClient":
+        """The same client, showing every raw response to `observe` before it is reduced."""
+        return StripeClient(self._transport, observe=observe)
 
     def customer(self, customer_id: str) -> Customer:
         raw = self._get(f"customers/{customer_id}")
@@ -69,8 +76,19 @@ class StripeClient:
     def all_disputes(self, charge_id: str) -> tuple[Dispute, ...]:
         return self._all("disputes", _dispute, charge_id)
 
+    def create_refund(
+        self, charge_id: str, amount: Money, *, idempotency_key: str, metadata: Mapping[str, str]
+    ) -> Refund:
+        """The only write. UnavailableError and UnexpectedShapeError leave the outcome unknown."""
+        body = {"charge": charge_id, "amount": amount.amount, "metadata": dict(metadata)}
+        raw = self._transport.request("post", "/v1/refunds", body, idempotency_key=idempotency_key)
+        self._observe(raw)
+        return _parse(_refund, raw)
+
     def _get(self, path: str, *, account: str | None = None, **params: object) -> Raw:
-        return self._transport.request("get", f"/v1/{path}", params, account=account)
+        raw = self._transport.request("get", f"/v1/{path}", params, account=account)
+        self._observe(raw)
+        return raw
 
     def _recent[T](
         self,

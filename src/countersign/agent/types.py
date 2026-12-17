@@ -3,12 +3,12 @@
 from collections.abc import Sequence
 from dataclasses import dataclass
 from enum import StrEnum
-from typing import Literal, Protocol
+from typing import Any, Literal, Protocol
 
 from pydantic import BaseModel, ConfigDict, Field, JsonValue
 
 from countersign.agent.budgets import Usage
-from countersign.domain.models import AccountId, CustomerId
+from countersign.domain.models import AccountId, CustomerId, RefundId
 
 
 class Ticket(BaseModel):
@@ -36,9 +36,12 @@ class ToolCall:
     arguments: dict[str, JsonValue]
 
 
+type ToolStatus = Literal["ok", "malformed", "failed"]
+
+
 @dataclass(frozen=True, slots=True)
 class ToolResult:
-    status: Literal["ok", "malformed", "failed"]
+    status: ToolStatus
     """`malformed`: the model's call was invalid. `failed`: the call was valid but did not work."""
     content: str
 
@@ -52,6 +55,8 @@ class UserMessage:
 class AssistantMessage:
     text: str
     tool_calls: tuple[ToolCall, ...]
+    native: Any = None
+    """The provider's own content, sent back unchanged. Claude rejects edited thinking blocks."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -78,6 +83,9 @@ class ModelResponse:
     tool_calls: tuple[ToolCall, ...]
     stop_reason: Literal["tool_use", "end_turn", "max_tokens", "refusal"]
     usage: Usage
+    model: str = "scripted"
+    """The model that actually answered."""
+    native: Any = None
 
 
 class ModelProvider(Protocol):
@@ -86,13 +94,52 @@ class ModelProvider(Protocol):
         ...
 
 
-class ToolExecutor(Protocol):
-    """What the loop can do to the outside world. From M3 the only implementation is the gateway."""
+class Finish(BaseModel):
+    """The model's final answer. `ToolSession.check_finish` can still refuse it."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    outcome: Literal["resolved", "needs_clarification", "escalated"]
+    reply: str = Field(min_length=1, max_length=5_000, description="Message to the requester.")
+    refund_ids: list[RefundId] = Field(
+        max_length=20, description="IDs of refunds created on this ticket. Usually empty."
+    )
+
+
+class HookError(Exception):
+    """A safety hook failed. Whatever it guarded must not run, or must not be shown."""
+
+    def __init__(self, hook: str, cause: str) -> None:
+        super().__init__(f"{hook}: {cause}")
+        self.hook = hook
+        self.cause = cause
+        """An exception type name. Messages could contain personal data."""
+
+
+class WriteUnclearError(Exception):
+    """A write may or may not have happened. Only a human or reconciliation may continue."""
+
+
+class ToolSession(Protocol):
+    """One ticket's view of the outside world. The gateway is the only real implementation."""
+
+    @property
+    def body(self) -> str:
+        """The ticket text, redacted."""
+        ...
 
     @property
     def specs(self) -> Sequence[ToolSpec]: ...
 
-    def execute(self, ticket: Ticket, call: ToolCall) -> ToolResult: ...
+    def execute(self, call: ToolCall) -> ToolResult: ...
+
+    def check_finish(self, finish: Finish) -> str | None:
+        """Why this ending can't be accepted, or None."""
+        ...
+
+
+class Tools(Protocol):
+    def open(self, ticket: Ticket) -> ToolSession: ...
 
 
 class Outcome(StrEnum):
@@ -112,6 +159,8 @@ class Reason(StrEnum):
     MALFORMED_CALLS = "MALFORMED_CALLS"
     TOOL_FAILURES = "TOOL_FAILURES"
     TOOL_ERROR = "TOOL_ERROR"
+    HOOK_FAILURE = "HOOK_FAILURE"
+    WRITE_UNCLEAR = "WRITE_UNCLEAR"
     PROVIDER_ERROR = "PROVIDER_ERROR"
     AUDIT_FAILURE = "AUDIT_FAILURE"
 

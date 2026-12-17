@@ -22,10 +22,10 @@ class OrderMessage(BaseModel):
 class Order(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
 
-    order_id: str
+    order_id: str = Field(pattern=r"^[A-Za-z0-9-]{1,64}$")
     shipped_at: AwareDatetime | None = None
     delivered_at: AwareDatetime | None = None
-    carrier: str | None = None
+    carrier: str | None = Field(default=None, pattern=r"^[A-Za-z0-9 &.-]{1,60}$")
     tracking_number: str | None = None
     messages: tuple[OrderMessage, ...] = ()
 

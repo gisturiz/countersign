@@ -7,14 +7,16 @@ import hashlib
 import json
 import time
 from collections.abc import Callable
-from typing import Literal, NoReturn
+from typing import NoReturn
 
-from pydantic import BaseModel, ConfigDict, Field, JsonValue, ValidationError
+from pydantic import JsonValue, ValidationError
 
 from countersign.agent.budgets import Limits, Usage
 from countersign.agent.prompts import SYSTEM_PROMPT, render_ticket
 from countersign.agent.types import (
     AssistantMessage,
+    Finish,
+    HookError,
     Message,
     ModelProvider,
     ModelRequest,
@@ -24,28 +26,23 @@ from countersign.agent.types import (
     Ticket,
     TicketResult,
     ToolCall,
-    ToolExecutor,
     ToolResult,
     ToolResultsMessage,
+    Tools,
+    ToolSession,
     ToolSpec,
     UserMessage,
+    WriteUnclearError,
 )
 from countersign.audit.log import AuditError, AuditKind, AuditLog
 
 FINISH = "finish_ticket"
 
 
-class _Finish(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-    outcome: Literal["resolved", "needs_clarification", "escalated"]
-    reply: str = Field(min_length=1, max_length=5_000)
-
-
 FINISH_SPEC = ToolSpec(
     name=FINISH,
     description="End the ticket with an outcome and a reply. Must be the only call in its turn.",
-    input_schema=_Finish.model_json_schema(),
+    input_schema=Finish.model_json_schema(),
 )
 
 
@@ -59,7 +56,7 @@ class AgentLoop:
     def __init__(
         self,
         provider: ModelProvider,
-        tools: ToolExecutor,
+        tools: Tools,
         audit: AuditLog,
         limits: Limits | None = None,
         *,
@@ -84,7 +81,7 @@ class _Run:
         self,
         ticket: Ticket,
         provider: ModelProvider,
-        tools: ToolExecutor,
+        tools: Tools,
         audit: AuditLog,
         limits: Limits,
         clock: Callable[[], float],
@@ -96,10 +93,8 @@ class _Run:
         self._limits = limits
         self._clock = clock
         self._deadline = clock() + limits.max_seconds
-        self._specs = (*tools.specs, FINISH_SPEC)
-        self._tool_names = frozenset(spec.name for spec in tools.specs)
         # Append-only: current Claude models can reject a conversation whose history was edited.
-        self._messages: list[Message] = [UserMessage(render_ticket(ticket))]
+        self._messages: list[Message] = []
         self._usage = Usage()
         self._steps = 0
         self._tool_calls = 0
@@ -109,7 +104,7 @@ class _Run:
     def run(self) -> TicketResult:
         try:
             self._record("ticket_started", {"channel": self._ticket.channel})
-            finish = self._work()
+            finish = self._work(self._open())
             result = self._result(Outcome(finish.outcome), Reason.MODEL_FINISHED, finish.reply)
         except _Escalate as stop:
             result = self._result(Outcome.ESCALATED, stop.reason, None)
@@ -130,14 +125,25 @@ class _Run:
             return self._result(Outcome.ESCALATED, Reason.AUDIT_FAILURE, None)
         return result
 
-    def _work(self) -> _Finish:
+    def _open(self) -> ToolSession:
+        try:
+            session = self._tools.open(self._ticket)
+        except AuditError:
+            raise
+        except Exception:  # noqa: BLE001 - the ticket text couldn't be made safe to show
+            self._escalate(Reason.HOOK_FAILURE)
+        self._messages.append(UserMessage(render_ticket(self._ticket, session.body)))
+        return session
+
+    def _work(self, session: ToolSession) -> Finish:
+        specs = (*session.specs, FINISH_SPEC)
         while True:
-            response = self._ask_model()
-            finish = self._handle(response)
+            response = self._ask_model(specs)
+            finish = self._handle(session, response)
             if finish is not None:
                 return finish
 
-    def _ask_model(self) -> ModelResponse:
+    def _ask_model(self, specs: tuple[ToolSpec, ...]) -> ModelResponse:
         if self._steps >= self._limits.max_steps:
             self._escalate(Reason.STEP_LIMIT)
         tokens_left = self._limits.max_tokens - self._usage.budgeted
@@ -146,7 +152,7 @@ class _Run:
         request = ModelRequest(
             system=SYSTEM_PROMPT,
             messages=tuple(self._messages),
-            tools=self._specs,
+            tools=specs,
             max_output_tokens=min(self._limits.max_output_tokens, tokens_left),
             timeout_seconds=self._seconds_left(),
         )
@@ -161,6 +167,7 @@ class _Run:
         self._record(
             "model_response",
             {
+                "model": response.model,
                 "stop_reason": response.stop_reason,
                 "uncached_input": response.usage.uncached_input,
                 "cache_write": response.usage.cache_write,
@@ -173,7 +180,7 @@ class _Run:
         self._seconds_left()
         return response
 
-    def _handle(self, response: ModelResponse) -> _Finish | None:
+    def _handle(self, session: ToolSession, response: ModelResponse) -> Finish | None:
         """Act on one response. Returns the final answer, or None to continue."""
         if response.stop_reason == "refusal":
             self._escalate(Reason.MODEL_REFUSAL)
@@ -184,7 +191,7 @@ class _Run:
         if len(ids) != len(calls) or (calls and response.stop_reason != "tool_use"):
             self._escalate(Reason.PROVIDER_ERROR)
 
-        self._messages.append(AssistantMessage(response.text, calls))
+        self._messages.append(AssistantMessage(response.text, calls, response.native))
         if not calls:
             self._note_malformed()
             self._messages.append(UserMessage(f"Call a tool, or call {FINISH} to end the ticket."))
@@ -192,17 +199,17 @@ class _Run:
 
         if any(call.name == FINISH for call in calls):
             finish = _parse_finish(calls)
+            problem = f"{FINISH} must be the only call and match its schema."
             if finish is not None:
-                return finish
+                problem = self._check(session, finish)
+                if problem is None:
+                    return finish
             self._note_malformed()
-            error = ToolResult(
-                "malformed",
-                f"Nothing was run. {FINISH} must be the only call and match its schema.",
-            )
+            error = ToolResult("malformed", f"Nothing was run. {problem}")
             self._messages.append(ToolResultsMessage(tuple((call.id, error) for call in calls)))
             return None
 
-        results = tuple((call.id, self._execute(call)) for call in calls)
+        results = tuple((call.id, self._execute(session, call)) for call in calls)
         if any(result.status == "malformed" for _, result in results):
             self._note_malformed()
         else:
@@ -210,14 +217,20 @@ class _Run:
         self._messages.append(ToolResultsMessage(results))
         return None
 
-    def _execute(self, call: ToolCall) -> ToolResult:
+    def _check(self, session: ToolSession, finish: Finish) -> str | None:
+        try:
+            return session.check_finish(finish)
+        except Exception:  # noqa: BLE001 - an unchecked answer must not go out
+            self._escalate(Reason.HOOK_FAILURE)
+
+    def _execute(self, session: ToolSession, call: ToolCall) -> ToolResult:
         self._seconds_left()
         if self._tool_calls >= self._limits.max_tool_calls:
             self._escalate(Reason.TOOL_CALL_LIMIT)
         self._tool_calls += 1
-        known = call.name in self._tool_names
-        # Recorded before the call runs: if this can't be written, nothing happens. Arguments are
-        # logged only as a hash until redaction exists (M3).
+        known = any(call.name == spec.name for spec in session.specs)
+        # Recorded before the call runs: if this can't be written, nothing happens. Arguments
+        # are unchecked model output, so only a hash is logged. The gateway logs checked ones.
         self._record(
             "tool_proposed",
             {
@@ -229,10 +242,12 @@ class _Run:
             result = ToolResult("malformed", "Unknown tool.")
         else:
             try:
-                result = self._tools.execute(self._ticket, call)
+                result = session.execute(call)
+            except AuditError:
+                raise
             except Exception as error:  # noqa: BLE001 - outcome unknown, so stop rather than retry
                 self._record("tool_result", {"error": type(error).__name__})
-                self._escalate(Reason.TOOL_ERROR)
+                self._escalate(_reason_for(error))
         self._record("tool_result", {"status": result.status})
         self._failure_streak = self._failure_streak + 1 if result.status == "failed" else 0
         if self._failure_streak >= self._limits.max_consecutive_tool_failures:
@@ -260,11 +275,17 @@ class _Run:
         return TicketResult(outcome, reason, reply, self._steps, self._tool_calls, self._usage)
 
 
-def _parse_finish(calls: tuple[ToolCall, ...]) -> _Finish | None:
+def _reason_for(error: Exception) -> Reason:
+    if isinstance(error, WriteUnclearError):
+        return Reason.WRITE_UNCLEAR
+    return Reason.HOOK_FAILURE if isinstance(error, HookError) else Reason.TOOL_ERROR
+
+
+def _parse_finish(calls: tuple[ToolCall, ...]) -> Finish | None:
     if len(calls) != 1:
         return None
     try:
-        return _Finish.model_validate(calls[0].arguments)
+        return Finish.model_validate(calls[0].arguments)
     except ValidationError:
         return None
 

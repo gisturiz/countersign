@@ -17,3 +17,11 @@ One entry per milestone: what changed, what surprised us, and one number worth s
 **What surprised us.** All our tests passed while the seed script used a parameter Stripe had already removed. The fake accepted it happily. Checking our requests against the types in Stripe's own SDK caught it, and that check is now a test. We also learned that Stripe's refund permission lets a key create charges, so the restricted key alone isn't enough.
 
 **One number.** Zero write tools. The model can't move money until the policy engine exists to say no.
+
+## 2026-12-17: M3, policy engine and hooks
+
+**What changed.** The agent can now move (test) money, but only when a YAML policy says so. Claude Opus 5.5 took one $40 refund ticket from start to finish on the in-memory Stripe. Every refund is checked against facts read fresh from Stripe, never against what the model says. The ticket is redacted before the model sees it. If any check crashes or hangs, the refund doesn't happen. Refunds that need a human are escalated for now; the approval queue comes next.
+
+**What surprised us.** Our fake Stripe was too well behaved. It refused over-refunds by itself, so a broken policy would still have passed the "never refund too much" test. We ran that test against a version that accepts anything, then removed rules on purpose to confirm that tests fail. A second surprise: a server-overload error from the Claude API wasn't covered by the SDK's "server error" class, so our first retry code ignored it.
+
+**One number.** About 3 cents: one refund ticket, with 3 model calls and 5 tool calls.

@@ -6,7 +6,9 @@ A reference AI agent for payment operations. **The LLM proposes; a deterministic
 
 ## Status
 
-Early development, milestone 2 of 6. Built so far: the live-key guard, hash-chained audit log, bounded agent loop, and read-only tools that only see the ticket's own customer. The reads are confirmed against Stripe test mode. There is no policy engine, refund tool or real model yet. See the [plan](docs/PLAN.md).
+Early development, milestone 3 of 6. Claude can now work a refund ticket from start to finish, and a [policy file](policies/default.yaml) decides whether the refund runs. Personal data is redacted before the model sees it, and every decision is in a hash-chained audit log.
+
+Not built yet: the human approval queue (refunds that need approval are escalated and don't run), crash recovery and evals. Reads are confirmed against Stripe test mode; refunds have so far run only on the in-memory fake. See the [plan](docs/PLAN.md).
 
 ## Try what exists
 
@@ -18,10 +20,18 @@ uv run pytest
 STRIPE_API_KEY=not-a-key uv run countersign check-config   # refuses to start
 ```
 
+To watch Claude work a refund against an in-memory Stripe, set `ANTHROPIC_API_KEY` and run this. It needs no Stripe key and costs about $0.03:
+
+```bash
+uv run countersign run --fake examples/tickets/refund-on-fake.json
+uv run countersign audit verify
+```
+
 ## Docs
 
 - [Architecture](docs/ARCHITECTURE.md)
 - [Threat model](docs/THREAT_MODEL.md)
+- [Redaction policy](docs/REDACTION.md)
 - [Evals](docs/EVALS.md)
 - [Decisions](docs/decisions/)
 - [Build log](BUILD_LOG.md)
