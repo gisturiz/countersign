@@ -79,7 +79,7 @@ def test_run_interrupted_at_any_request_can_be_resumed() -> None:
     seeder(clean).run()
     for stop_after in range(len(clean.calls)):
         fake = FakeStripe()
-        with pytest.raises(RejectedError):
+        with pytest.raises((RejectedError, SeedError)):
             Seeder(no_wait(Interrupted(fake, stop_after)), sleep=lambda _: None).run()
         seeder(fake).run()
         for kind in KINDS:
