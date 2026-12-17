@@ -1,6 +1,6 @@
 # 0006: Separate seeding key and reusable fixtures
 
-**Status:** accepted, 2026-12-17 (M2). Seeding and resuming are confirmed in test mode, except the Connect payout.
+**Status:** accepted, 2026-12-17 (M2). Confirmed in test mode, including the failed payout.
 
 ## Context
 
@@ -15,5 +15,6 @@ Creating fixtures needs broad write access. The agent must not have it. Fixtures
 
 ## Consequences
 
+- Connect must be enabled on the Stripe account, choosing "Buyers will purchase from you" and "Build your own onboarding". Test mode needs no live activation or identity check.
 - An interrupted run may top up the platform's test balance twice. Nothing else is repeated.
 - Old sets stay in the sandbox until deleted there.

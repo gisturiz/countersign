@@ -224,11 +224,15 @@ Startup accepts only `sk_test_` and `rk_test_`. Use a restricted `rk_test_` key:
 
 | Resource | Permission |
 |---|---|
-| Customers, PaymentIntents, Disputes, Payouts, Balance Transactions, connected accounts | Read |
-| Charges and refunds | Write for refunds, otherwise Read |
+| Customers, PaymentIntents, Disputes, Payouts (including for connected accounts) | Read |
+| Charges and Refunds | Write |
 | Everything else | None |
 
-These permissions are not yet confirmed against Stripe. `pytest -m live` checks that every read works and that the key can't write disputes, customers or payments. The seed script uses a separate key in `.env.seed`, and the agent refuses to start if it can see that key.
+Checked in test mode on 2026-12-17. `pytest -m live` confirms that every read works and that Stripe refuses writes to disputes, customers and PaymentIntents. A manual check found payouts, transfers and closing disputes refused too.
+
+**One permission is broader than we need:** Stripe groups charges with refunds, so this key could also create charges. Only our gateway prevents that, by having no such tool.
+
+ The seed script uses a separate key in `.env.seed`, and the agent refuses to start if it can see that key.
 
 Disputes stay read-only because Stripe's evidence update **submits by default**. Without write permission, the agent can't submit evidence even if our own code is wrong.
 
