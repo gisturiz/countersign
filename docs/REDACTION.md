@@ -33,6 +33,10 @@ Structured Stripe fields are handled by **selection**: only listed fields are co
 
 Object IDs, amounts, decisions and error type names. Never ticket text, replies, tool results or the text that triggered an injection flag.
 
+## Evidence drafts
+
+A draft is for a human, so it contains the customer's messages and real values in place of placeholders. Keys stay masked in the model's argument. Drafts are in `var/drafts`, which git ignores.
+
 ## Known gaps
 
 - Names with no cue that aren't in Stripe, such as "my wife Jane". Names in scripts without capital letters.

@@ -25,3 +25,13 @@ One entry per milestone: what changed, what surprised us, and one number worth s
 **What surprised us.** Our fake Stripe was too well behaved. It refused over-refunds by itself, so a broken policy would still have passed the "never refund too much" test. We ran that test against a version that accepts anything, then removed rules on purpose to confirm that tests fail. A second surprise: a server-overload error from the Claude API wasn't covered by the SDK's "server error" class, so our first retry code ignored it.
 
 **One number.** About 3 cents: one refund ticket, with 3 model calls and 5 tool calls.
+
+## 2026-12-17: M4, approvals and recovery
+
+**What changed.** Refunds over the limit now wait for a person. Approving one re-checks everything first, then refunds without involving the model. If the charge, customer or policy changed since the request, the approval is void. We simulated a crash at each step of a refund, and raced parallel tickets and approvals against each other: each refund happened once or not at all. Claude can also draft dispute evidence, as a local file that lists what's missing. Nothing in the code can submit it.
+
+**What surprised us.** We removed eight safeguards, one at a time, to see if the tests would notice. One removal went unnoticed: the check that Stripe's state still matches what the human approved. In every test we had written, the policy engine happened to refuse those refunds anyway. The missing test was a change that policy would still allow.
+
+The first dispute ticket with Claude also ended without a draft. The demo's fake Stripe had a fixed September clock, so the evidence deadline had passed and policy refused. Claude escalated and pointed out that the dates didn't add up. The tests had missed it because they set both clocks. The rerun saved a draft, but its argument said "the carrier records" a delivery that only our order system had recorded. That is why a person checks every draft, and it's something for the evals to measure.
+
+**One number.** 1 in 8: safeguards our first set of tests didn't actually protect.

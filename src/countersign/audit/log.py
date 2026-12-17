@@ -31,6 +31,11 @@ type AuditKind = Literal[
     "policy_decision",
     "write_intent",
     "write_result",
+    "write_reconciled",
+    "approval_requested",
+    "approval_decided",
+    "approval_voided",
+    "draft_saved",
     "hook_failure",
     "tool_result",
     "ticket_finished",
@@ -91,6 +96,21 @@ class AuditLog:
                 os.close(fd)
         except (OSError, TypeError, ValueError) as error:
             raise AuditError(f"could not write audit record ({type(error).__name__})") from error
+
+    def records(self) -> list[AuditRecord]:
+        """Every record, or AuditError if any link in the chain is broken."""
+        try:
+            with self._path.open("rb") as file:
+                fcntl.flock(file, fcntl.LOCK_SH)
+                found = [_parse(line) for line in file]
+        except OSError as error:
+            raise AuditError(f"could not read audit log ({type(error).__name__})") from error
+        head = GENESIS
+        for number, record in enumerate(found):
+            if record.seq != number or record.prev_hash != head:
+                raise AuditError("audit chain is broken")
+            head = record.hash
+        return found
 
     def _append_locked(
         self, fd: int, kind: AuditKind, ticket_id: str, payload: Mapping[str, JsonValue]

@@ -25,6 +25,9 @@ AccountId = Annotated[str, Field(pattern=_id("acct"))]
 Code = Annotated[str, Field(pattern=r"^[a-z0-9_]{1,64}$")]
 
 
+ACTION_PATTERN = r"^[0-9a-f]{64}$"
+
+
 class StripeObject(BaseModel):
     model_config = ConfigDict(frozen=True, strict=True, extra="forbid")
 
@@ -86,6 +89,8 @@ class Refund(BaseModel):
     charge: ChargeId
     amount: Money
     status: Literal["pending", "requires_action", "succeeded", "failed", "canceled"]
+    action: Annotated[str, Field(pattern=ACTION_PATTERN)] | None = None
+    """The digest Countersign wrote when it made this refund. Used to settle unclear writes."""
 
 
 class Dispute(StripeObject):

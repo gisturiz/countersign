@@ -26,7 +26,7 @@ flowchart LR
   X --> O
 ```
 
-The pre-hook, executor and post-hook together form the `ToolGateway`. The approval queue, re-validation and tracing aren't built yet (M4 and M5).
+The pre-hook, executor and post-hook together form the `ToolGateway`. Tracing isn't built yet (M5).
 
 ## A refund that needs approval
 
@@ -46,7 +46,7 @@ sequenceDiagram
   G-->>M: Pending, ticket ends as awaiting_approval
   H->>Q: Approve
   Q->>G: Execute approved action
-  G->>G: Lock charge
+  G->>G: Lock customer, check the terms against the audit log
   G->>S: Re-read facts
   G->>P: evaluate(action, fresh facts)
   alt Hashes match and approval has not expired
@@ -107,12 +107,12 @@ A session exists because some safety state belongs to a whole ticket: the placeh
 |---|---|
 | Read | `get_customer`, `list_charges`, `get_charge`, `get_payment_intent`, `list_refunds`, `list_disputes`, `get_dispute`, `list_payouts`, `get_payout`, `get_order_context` (synthetic shipping facts and redacted messages) |
 | Stripe write | `create_refund` |
-| Local write | `finish_ticket`, `save_evidence_draft` (M4) |
+| Local write | `finish_ticket`, `save_evidence_draft` |
 
 - `get_customer`, `list_charges` and `list_payouts` take no arguments. They always use the ticket's verified requester, so the model can't point them at someone else.
 - Schemas are strict: unknown fields are rejected, and IDs must match their Stripe prefix.
 - The gateway derives the idempotency key from ticket, action and parameters. The model never supplies it.
-- `finish_ticket` carries the outcome, the reply and the IDs of refunds made. It is refused if the refund IDs don't match what really happened, if the reply mentions an object ID no tool returned, or if a refund needed approval and the outcome isn't `escalated`. It can't check the wording of the reply.
+- `finish_ticket` carries the outcome, the reply and the IDs of refunds made. It is refused if the refund IDs don't match what really happened, if the reply mentions an object ID no tool returned, or if something is waiting for a person and the outcome doesn't say so. It can't check the wording of the reply.
 - Stolen, lost and fraud-related decline codes are shown to the model as `generic_decline`, so it can't disclose them.
 
 ## Domain invariants
@@ -150,7 +150,7 @@ How a decision is made:
 | `UNRESOLVED_WRITE` | An earlier refund on this charge has no confirmed result |
 | `ACTION_CAP_REACHED` | Ticket or customer limit hit |
 | `POSSIBLE_DUPLICATE`, `TAINTED_TICKET` | Needs a human look |
-| `APPROVAL_STALE`, `APPROVAL_EXPIRED` | Approval no longer valid (M4) |
+| `DISPUTE_NOT_AWAITING_RESPONSE`, `EVIDENCE_PAST_DUE` | An evidence draft would be pointless |
 | `HOOK_FAILURE` | Error, timeout or bad input in a hook |
 
 ## Post-tool hook
@@ -160,20 +160,54 @@ How a decision is made:
 3. **Redact** personal data to stable placeholders such as `[EMAIL_1]` ([policy](REDACTION.md)). A last check refuses any result that still contains an email, card number or key.
 4. **Flag** likely injection in free text, including Stripe metadata and descriptions the model is never shown. This is a heuristic that only tightens: once flagged, every Stripe write on the ticket needs approval.
 
-Untrusted text is JSON-encoded inside labelled data blocks, and the system prompt says those blocks are never instructions. The ticket body goes through the same steps before the first model call. From M4, placeholders are restored only in the local evidence draft, for the human reviewer.
+Untrusted text is JSON-encoded inside labelled data blocks, and the system prompt says those blocks are never instructions. The ticket body goes through the same steps before the first model call. Placeholders are restored only in the local evidence draft, for the human reviewer.
 
 Hooks run with a deadline. On an error or timeout the write is denied or the result withheld, the failure is audited, and the ticket is treated as flagged ([ADR 0008](decisions/0008-ticket-sessions-and-ledger.md)).
 
 ## Write path and recovery
 
-1. Read facts, evaluate policy.
+The customer's lock is held throughout. It is an operating system file lock, so a crash releases it.
+
+1. Settle any unfinished refund for this customer, then read facts and evaluate policy.
 2. Record the intent in the audit log, then the ledger. If either fails, deny.
 3. Create the refund with the idempotency key and the action hash in its metadata.
 4. On 429, 5xx or a network error, retry with the **same key**, backing off with jitter.
 5. If the result is still unclear, stop the ticket and leave the ledger entry open. While it is open, no other refund can start on that charge.
 6. Otherwise close the entry, read the charge back and report what Stripe now holds.
 
-**M4 adds:** a charge lock held from step 1 to step 6, and reconciliation, which settles open entries by looking for the action hash in the charge's refunds. Until then an open entry needs a human. Two tickets running at once could both pass the customer cap or the duplicate rule, because both can read facts before either records its intent.
+**Settling** an open entry only reads from Stripe. It never sends a refund:
+
+| What Stripe shows | Result |
+|---|---|
+| One refund with our action hash and the right amount | It happened. Close the entry with its ID |
+| None, and the attempt is at least 15 minutes old | It never happened. Close the entry |
+| None yet, a different amount, or Stripe is down | Leave it open; the charge stays blocked |
+
+This runs before every new write for the customer, and on `countersign recover`.
+
+## Approvals
+
+```bash
+countersign approvals list
+countersign approvals approve apr_123 --by "Sam"   # re-checks, then refunds now
+countersign approvals reject apr_123 --by "Sam"
+```
+
+`approve` refuses, and nothing is sent, if:
+
+| Code | Meaning |
+|---|---|
+| `APPROVAL_USED` | Already approved, rejected or closed, even if the database row was reset |
+| `APPROVAL_ALTERED` | The row doesn't match the terms in the audit log |
+| `APPROVAL_EXPIRED` | Older than the policy's `expiry_minutes` (4 hours by default, 24 at most) |
+| `APPROVAL_STALE` | The charge, refunds, disputes, customer or policy changed, or policy now denies it |
+| `STRIPE_REFUSED` | Stripe rejected the refund |
+
+If the re-check itself fails, for example because Stripe is down, the request stays pending. A stale or expired one needs a new proposal. See [ADR 0010](decisions/0010-approvals-and-recovery.md).
+
+## Evidence drafts
+
+`save_evidence_draft` writes `var/drafts/<dispute>-<ticket>.md` for a person to finish. The facts and the list of gaps come from code; only the argument is the model's, and it is labelled as such. Outside text is quoted so it can't pass for a fact. The file holds real values in place of placeholders, is readable only by you, is ignored by git, and is never overwritten.
 
 Our ledger is needed because Stripe can drop v1 idempotency keys after 24 hours, and replays a cached `500` for the same key.
 
@@ -184,7 +218,7 @@ Our ledger is needed because Stripe can drop v1 idempotency keys after 24 hours,
 | Partial, repeated or already-full refunds | Checked against the remaining amount |
 | JPY and special currencies | Integer minor units and an explicit exponent table, covering Stripe's ISK and UGX rules. Unlisted currencies are rejected. No currency conversion ([ADR 0003](decisions/0003-reject-unknown-currencies.md)) |
 | Dispute past deadline, won or lost | No draft; explain and escalate |
-| Duplicate or concurrent tickets | Cross-ticket duplicate rule; charge lock from M4 |
+| Duplicate or concurrent tickets | Customer lock, then the cross-ticket duplicate rule |
 | Ambiguous ticket | Ask for clarification; never guess an ID |
 | Missing object, or another customer's | Same response for both, so existence isn't leaked |
 | State changed since approval | Denied; needs a new proposal |

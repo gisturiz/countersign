@@ -90,6 +90,9 @@ class Inspector:
         self._flag(source, text)
         return self._redactor.redact(text)
 
+    def restore(self, text: str) -> str:
+        return self._redactor.restore(text)
+
     def render(self, view: View) -> str:
         """The only way a tool result becomes text for the model."""
         self.inspect_raw()

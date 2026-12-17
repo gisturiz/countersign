@@ -69,6 +69,7 @@ def desk(client: StripeClient, seeded: Manifest, tmp_path: Path) -> Desk:
         PolicyEngine(load_policy(Path("policies/default.yaml"))),
         Ledger(tmp_path / "ledger.sqlite", now=now),
         AuditLog(tmp_path / "audit.jsonl"),
+        drafts=tmp_path / "drafts",
         now=now,
     )
     # The fake's clock starts at 1,790,000,000. A week later, seeded refunds aren't recent.

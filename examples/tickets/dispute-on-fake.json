@@ -1,0 +1,6 @@
+{
+  "id": "demo-dispute-1",
+  "requester": "cus_fake0001",
+  "channel": "internal",
+  "body": "This customer opened dispute du_fake0002 and says the order never arrived. Please prepare a draft response for us to review."
+}

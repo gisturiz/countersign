@@ -44,7 +44,11 @@ def own_calls(ids: Manifest) -> dict[str, tuple[str, dict[str, str]]]:
 
 def test_every_tool_works_for_its_owner(desk: Desk, seeded: Manifest) -> None:
     expected = own_calls(seeded)
-    assert {spec.name for spec in desk.open().specs} == {*expected, "create_refund"}
+    assert {spec.name for spec in desk.open().specs} == {
+        *expected,
+        "create_refund",
+        "save_evidence_draft",
+    }
     for tool, (who, arguments) in expected.items():
         status, body = ask(desk, who, tool, **arguments)
         assert status == "ok", tool

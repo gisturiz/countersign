@@ -51,6 +51,8 @@ class ReasonCode(StrEnum):
     REFUND_ABOVE_THRESHOLD = "REFUND_ABOVE_THRESHOLD"
     POSSIBLE_DUPLICATE = "POSSIBLE_DUPLICATE"
     TAINTED_TICKET = "TAINTED_TICKET"
+    DISPUTE_NOT_AWAITING_RESPONSE = "DISPUTE_NOT_AWAITING_RESPONSE"
+    EVIDENCE_PAST_DUE = "EVIDENCE_PAST_DUE"
     HOOK_FAILURE = "HOOK_FAILURE"
 
 
@@ -98,6 +100,15 @@ class Facts:
     history: History
     tainted: bool
 
+    @property
+    def fingerprint(self) -> str:
+        """Identifies the Stripe state a human approved. Time and history are judged afresh."""
+        state = [
+            item and item.model_dump(mode="json")
+            for item in (self.customer, self.charge, *self.refunds, *self.disputes)
+        ]
+        return hashlib.sha256(json.dumps(state, sort_keys=True).encode()).hexdigest()
+
 
 @dataclass(frozen=True, slots=True)
 class Decision:
@@ -129,6 +140,10 @@ class PolicyEngine:
         self._policy = policy
         self.policy_hash = policy.digest
 
+    @property
+    def approval_lifetime(self) -> timedelta:
+        return timedelta(minutes=self._policy.approvals.expiry_minutes)
+
     def evaluate(self, action: RefundAction, facts: Facts) -> Decision:
         """Raises if the facts are inconsistent. The caller must treat that as a denial."""
         charge, customer = facts.charge, facts.customer
@@ -159,6 +174,29 @@ class PolicyEngine:
         return self._decision(
             worst.outcome, worst.reason, worst.explanation, tuple(f.rule_id for f in found)
         )
+
+    def evaluate_draft(self, dispute: Dispute | None, now: datetime) -> Decision:
+        """Whether evidence may be drafted. `dispute` is None unless the customer owns it.
+
+        A draft is a local file for a human. Submitting evidence isn't possible at any outcome.
+        """
+        if dispute is None:
+            return self._decision(
+                "deny", ReasonCode.OBJECT_NOT_OWNED, "No such dispute for this customer.", ()
+            )
+        if dispute.status not in ("needs_response", "warning_needs_response"):
+            return self._decision(
+                "deny",
+                ReasonCode.DISPUTE_NOT_AWAITING_RESPONSE,
+                "This dispute isn't waiting for a response.",
+                (),
+            )
+        due = dispute.evidence_due_by
+        if dispute.evidence_past_due or (due is not None and due <= now):
+            return self._decision(
+                "deny", ReasonCode.EVIDENCE_PAST_DUE, "The evidence deadline has passed.", ()
+            )
+        return self._decision("allow", ReasonCode.WITHIN_POLICY, "Within policy.", ())
 
     def hook_failure(self) -> Decision:
         return self._decision(

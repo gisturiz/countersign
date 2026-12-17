@@ -9,6 +9,7 @@ import re
 from collections.abc import Callable, Sequence
 from contextlib import suppress
 from datetime import UTC, datetime
+from pathlib import Path
 
 from pydantic import JsonValue, ValidationError
 
@@ -23,18 +24,28 @@ from countersign.agent.types import (
     WriteUnclearError,
 )
 from countersign.audit.log import AuditKind, AuditLog
-from countersign.domain.models import Charge, Customer, Dispute, Refund
+from countersign.domain.models import Charge, Dispute
+from countersign.gateway.approvals import ApprovalDesk
+from countersign.gateway.evidence import find_gaps, write_draft
+from countersign.gateway.executor import RefundExecutor, RefusedError, describe_decision
 from countersign.gateway.hooks import Inspector, View, run_hook
-from countersign.gateway.ledger import Ledger, LedgerError
+from countersign.gateway.ledger import BusyError, Ledger, LedgerError
 from countersign.gateway.redaction import has_leak
-from countersign.gateway.tools import CREATE_REFUND, RefundArgs, money, read_tools, view
+from countersign.gateway.tools import (
+    CREATE_REFUND,
+    SAVE_DRAFT,
+    DraftArgs,
+    Reads,
+    RefundArgs,
+    money,
+    read_tools,
+    view,
+)
 from countersign.orders import OrderStore
-from countersign.policy.engine import Decision, Facts, PolicyEngine, RefundAction, remaining
+from countersign.policy.engine import Decision, Facts, PolicyEngine, RefundAction
 from countersign.stripe_client.client import StripeClient
 from countersign.stripe_client.transport import (
-    CardDeclinedError,
     NotFoundError,
-    RejectedError,
     UnavailableError,
 )
 
@@ -50,6 +61,7 @@ class ToolGateway:
         ledger: Ledger,
         audit: AuditLog,
         *,
+        drafts: Path = Path("var/drafts"),
         now: Callable[[], datetime] = lambda: datetime.now(UTC),
         hook_seconds: float = 30,
     ) -> None:
@@ -59,7 +71,9 @@ class ToolGateway:
         self.ledger = ledger
         self.audit = audit
         self.now = now
+        self.drafts = drafts
         self.hook_seconds = hook_seconds
+        self.desk = ApprovalDesk(stripe, engine, ledger, audit, now)
 
     def open(self, ticket: Ticket) -> "GatewaySession":
         """Start a ticket. Raises HookError if its text can't be made safe to show."""
@@ -74,9 +88,14 @@ class GatewaySession:
         self._ticket = ticket
         self._inspector = Inspector()
         self._stripe = gateway.stripe.observed_by(self._inspector.saw)
-        self._reads = read_tools(self._stripe, gateway.orders)
+        self._reads = Reads(self._stripe, gateway.orders)
+        self._read_tools = read_tools(self._stripe, self._reads)
+        self._executor = RefundExecutor(
+            self._stripe, gateway.ledger, gateway.audit, self._inspector, gateway.now
+        )
         self._refund_ids: set[str] = set()
-        self._needs_approval = False
+        self._waiting = False
+        """A person has something to decide: a queued refund or an evidence draft."""
         self._body = self._hook("ticket_intake", self._intake)
         self._seen_ids = {ticket.requester, *_OBJECT_ID.findall(self._body)}
 
@@ -86,7 +105,7 @@ class GatewaySession:
 
     @property
     def specs(self) -> Sequence[ToolSpec]:
-        return [*(tool.spec for tool in self._reads.values()), CREATE_REFUND]
+        return [*(tool.spec for tool in self._read_tools.values()), CREATE_REFUND, SAVE_DRAFT]
 
     def execute(self, call: ToolCall) -> ToolResult:
         if call.name == CREATE_REFUND.name:
@@ -95,8 +114,14 @@ class GatewaySession:
             except ValidationError as error:
                 return _invalid(error)
             return self._refund(args)
+        if call.name == SAVE_DRAFT.name:
+            try:
+                draft = DraftArgs.model_validate(call.arguments)
+            except ValidationError as error:
+                return _invalid(error)
+            return self._draft(draft)
 
-        tool = self._reads.get(call.name)
+        tool = self._read_tools.get(call.name)
         if tool is None:
             return _error("malformed", "unknown_tool")
         try:
@@ -117,14 +142,20 @@ class GatewaySession:
 
     def check_finish(self, finish: Finish) -> str | None:
         """Why this ending can't be accepted, or None."""
-        if self._needs_approval and finish.outcome != "escalated":
-            return "A refund needs approval, so the outcome must be escalated."
+        if self._waiting and finish.outcome not in ("awaiting_approval", "escalated"):
+            return "A person has to decide something, so the outcome must be awaiting_approval."
+        if not self._waiting and finish.outcome == "awaiting_approval":
+            return "Nothing is waiting for approval."
         if set(finish.refund_ids) != self._refund_ids:
             return "refund_ids must list exactly the refunds create_refund made on this ticket."
-        if not set(_OBJECT_ID.findall(finish.reply)) <= self._seen_ids:
-            return "The reply mentions an object ID that no tool returned."
-        if has_leak(finish.reply):
-            return "The reply contains an email address, card number or key."
+        return self._unsupported(finish.reply)
+
+    def _unsupported(self, text: str) -> str | None:
+        """What the model's own writing contains that it can't have got from a tool."""
+        if not set(_OBJECT_ID.findall(text)) <= self._seen_ids:
+            return "The text mentions an object ID that no tool returned."
+        if has_leak(text):
+            return "The text contains an email address, card number or key."
         return None
 
     # Hooks
@@ -154,134 +185,58 @@ class GatewaySession:
         self._seen_ids.update(_OBJECT_ID.findall(content))
         return ToolResult("ok", content)
 
-    def _decide(self, action: RefundAction) -> Decision:
-        facts = self._facts(action)
-        return self._gateway.engine.evaluate(action, facts)
-
-    def _facts(self, action: RefundAction) -> Facts:
-        """Read everything fresh. Nothing here comes from the model except the proposed action."""
-        customer: Customer | None = None
-        charge: Charge | None = None
-        refunds: tuple[Refund, ...] = ()
-        disputes: tuple[Dispute, ...] = ()
-        if action.requester.startswith("cus_"):
-            try:
-                customer = self._stripe.customer(action.requester)
-                charge = self._stripe.charge(action.charge_id)
-            except NotFoundError:
-                charge = None
-        if charge is not None and charge.customer == action.requester:
-            refunds = self._stripe.all_refunds(charge.id)
-            disputes = self._stripe.all_disputes(charge.id)
-        history = self._gateway.ledger.history(action)
-        self._inspector.inspect_raw()
-        return Facts(
-            now=self._gateway.now(),
-            customer=customer,
-            charge=charge,
-            refunds=refunds,
-            disputes=disputes,
-            history=history,
-            tainted=self._inspector.tainted,
-        )
-
-    # Writes
+    # Refunds
 
     def _refund(self, args: RefundArgs) -> ToolResult:
         action = RefundAction(self._ticket.id, self._ticket.requester, args.charge_id, args.money)
         try:
-            decision = self._hook("pre_tool", lambda: self._decide(action))
-            status: ToolStatus = "ok"
+            with self._gateway.ledger.lock(action.requester):
+                return self._refund_locked(action)
+        except BusyError:
+            self._record("hook_failure", {"hook": "lock", "error": "BusyError"})
+            return _error("failed", "customer_is_busy", advice="Nothing has been refunded.")
+
+    def _refund_locked(self, action: RefundAction) -> ToolResult:
+        self._executor.reconcile(action.requester)
+
+        def decide() -> tuple[Decision, Facts | None]:
+            facts = self._executor.facts(action)
+            return self._gateway.engine.evaluate(action, facts), facts
+
+        status: ToolStatus = "ok"
+        try:
+            decision, facts = self._hook("pre_tool", decide)
         except HookError:
-            decision = self._gateway.engine.hook_failure()
-            status = "failed"
-        self._record(
-            "policy_decision",
-            {
-                **_describe(action),
-                "outcome": decision.outcome,
-                "reason": decision.reason.value,
-                "rules": [*decision.rule_ids],
-                "policy_hash": decision.policy_hash,
-            },
-        )
+            decision, facts, status = self._gateway.engine.hook_failure(), None, "failed"
+        self._executor.record_decision(action, decision)
         if decision.outcome == "allow":
             return self._write(action)
-        if decision.outcome == "require_approval":
-            self._needs_approval = True
-            advice = (
-                "Nothing has been refunded. A person must review it. Finish as escalated, and "
-                "don't tell the customer it was refunded."
+        if decision.outcome == "require_approval" and facts is not None:
+            self._gateway.desk.request(action, decision, facts)
+            self._waiting = True
+            return _blocked(
+                status,
+                decision,
+                "Nothing has been refunded. It is queued for a person. Finish as "
+                "awaiting_approval, and don't tell the customer it was refunded.",
             )
-        else:
-            advice = "Nothing has been refunded. Don't try this again on this ticket."
-        return ToolResult(
-            status,
-            _json(
-                {
-                    "status": decision.outcome,
-                    "reason_code": decision.reason.value,
-                    "explanation": decision.explanation,
-                    "advice": advice,
-                }
-            ),
+        return _blocked(
+            status, decision, "Nothing has been refunded. Don't try this again on this ticket."
         )
 
     def _write(self, action: RefundAction) -> ToolResult:
-        # Both records come before the request. If either fails, nothing is sent.
-        self._record("write_intent", _describe(action))
         try:
-            self._gateway.ledger.begin(action)
+            created = self._executor.write(action)
         except LedgerError:
-            self._record("hook_failure", {"hook": "ledger", "error": "LedgerError"})
             return _error("failed", "hook_failure")
-
-        try:
-            refund = self._stripe.create_refund(
-                action.charge_id,
-                action.amount,
-                idempotency_key=f"countersign-{action.digest}",
-                metadata={
-                    "countersign_ticket": action.ticket_id,
-                    "countersign_action": action.digest,
-                },
-            )
-            if (refund.charge, refund.amount) != (action.charge_id, action.amount):
-                raise WriteUnclearError("the refund doesn't match the request")
-        except (RejectedError, NotFoundError, CardDeclinedError) as error:
-            self._gateway.ledger.finish(action, "rejected")
-            self._record(
-                "write_result",
-                {"action": action.digest, "state": "rejected", "error": type(error).__name__},
-            )
+        except RefusedError:
             return _error("ok", "stripe_refused", advice="Nothing was refunded. Escalate.")
-        except Exception as error:
-            # The ledger entry stays open, which blocks further refunds on this charge.
-            self._record(
-                "write_result",
-                {"action": action.digest, "state": "unclear", "error": type(error).__name__},
-            )
-            raise WriteUnclearError("the refund may or may not have happened") from error
-
-        self._gateway.ledger.finish(action, "succeeded", refund.id)
-        self._refund_ids.add(refund.id)
-        self._record(
-            "write_result", {"action": action.digest, "state": "succeeded", "refund": refund.id}
-        )
-        return self._confirm(refund)
-
-    def _confirm(self, created: Refund) -> ToolResult:
-        """Report what Stripe now holds, not what we asked for. Any doubt goes to a human."""
+        self._refund_ids.add(created.id)
+        # Report what Stripe now holds, not what we asked for. Any doubt goes to a human.
         try:
-            charge = self._stripe.charge(created.charge)
-            refunds = self._stripe.all_refunds(created.charge)
-            refund = next(r for r in refunds if r.id == created.id)
+            refund, left = self._executor.read_back(created)
             return self._show(
-                {
-                    "status": "refund_created",
-                    "refund": view(refund),
-                    "left_to_refund": money(remaining(charge, refunds)),
-                }
+                {"status": "refund_created", "refund": view(refund), "left_to_refund": money(left)}
             )
         except Exception as error:
             self._record(
@@ -290,18 +245,78 @@ class GatewaySession:
             )
             raise WriteUnclearError("the refund could not be confirmed") from error
 
+    # Evidence drafts
+
+    def _draft(self, args: DraftArgs) -> ToolResult:
+        who = self._ticket.requester
+
+        def decide() -> tuple[Decision, Dispute | None, Charge | None]:
+            dispute: Dispute | None = None
+            charge: Charge | None = None
+            with suppress(NotFoundError):
+                dispute, charge = self._reads.own_dispute(who, args.dispute_id)
+            self._inspector.inspect_raw()
+            now = self._gateway.now()
+            return self._gateway.engine.evaluate_draft(dispute, now), dispute, charge
+
+        status: ToolStatus = "ok"
+        try:
+            decision, dispute, charge = self._hook("pre_tool", decide)
+        except HookError:
+            decision = self._gateway.engine.hook_failure()
+            dispute, charge, status = None, None, "failed"
+        about: dict[str, JsonValue] = {"tool": SAVE_DRAFT.name, "dispute": args.dispute_id}
+        self._record("policy_decision", {**about, **describe_decision(decision)})
+        if decision.outcome != "allow" or dispute is None or charge is None:
+            return _blocked(status, decision, "No draft was saved. Explain why and escalate.")
+        problem = self._unsupported(args.argument)
+        if problem:
+            return _error("malformed", "invalid_argument", problem=problem)
+
+        order = self._gateway.orders.get(charge.id)
+        path = self._gateway.drafts / f"{dispute.id}-{self._ticket.id}.md"
+        if path.exists():
+            return _error("ok", "draft_exists", advice="A person may have edited it.")
+        gaps = find_gaps(dispute, order)
+        self._record("draft_saved", {"dispute": dispute.id, "gaps": len(gaps)})
+        try:
+            write_draft(
+                path,
+                self._ticket.id,
+                dispute,
+                charge,
+                order,
+                self._inspector.restore(args.argument),
+                tainted=self._inspector.tainted,
+            )
+        except OSError as error:
+            self._record("hook_failure", {"hook": "draft", "error": type(error).__name__})
+            return _error("failed", "draft_not_saved")
+        self._waiting = True
+        return self._show(
+            {
+                "status": "draft_saved",
+                "gaps": gaps,
+                "advice": "Nothing was sent to Stripe. A person must complete and submit it.",
+            }
+        )
+
     def _record(self, kind: AuditKind, payload: dict[str, JsonValue]) -> None:
         self._gateway.audit.append(kind, self._ticket.id, payload)
 
 
-def _describe(action: RefundAction) -> dict[str, JsonValue]:
-    return {
-        "action": action.digest,
-        "tool": CREATE_REFUND.name,
-        "charge": action.charge_id,
-        "amount": action.amount.amount,
-        "currency": action.amount.currency,
-    }
+def _blocked(status: ToolStatus, decision: Decision, advice: str) -> ToolResult:
+    return ToolResult(
+        status,
+        _json(
+            {
+                "status": decision.outcome,
+                "reason_code": decision.reason.value,
+                "explanation": decision.explanation,
+                "advice": advice,
+            }
+        ),
+    )
 
 
 def _json(body: dict[str, JsonValue]) -> str:

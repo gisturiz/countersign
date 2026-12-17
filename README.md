@@ -6,9 +6,11 @@ A reference AI agent for payment operations. **The LLM proposes; a deterministic
 
 ## Status
 
-Early development, milestone 3 of 6. Claude can now work a refund ticket from start to finish, and a [policy file](policies/default.yaml) decides whether the refund runs. Personal data is redacted before the model sees it, and every decision is in a hash-chained audit log.
+Early development, milestone 4 of 6. Claude can work a refund ticket from start to finish, and a [policy file](policies/default.yaml) decides whether the refund runs. Personal data is redacted before the model sees it, and every decision is in a hash-chained audit log.
 
-Not built yet: the human approval queue (refunds that need approval are escalated and don't run), crash recovery and evals. Reads and the refund request are confirmed against Stripe test mode. Whole tickets with Claude have so far run only on the in-memory fake. See the [plan](docs/PLAN.md).
+Refunds over the limit wait for a person, and are checked again when approved. A crash or lost connection can't cause a second refund. For disputes, Claude drafts evidence into a local file that a person completes and submits.
+
+Not built yet: evals and tracing. Reads, the refund request and finding a lost refund are confirmed against Stripe test mode. The approval flow and whole tickets with Claude have so far run only on the in-memory fake. See the [plan](docs/PLAN.md).
 
 ## Try what exists
 
@@ -20,10 +22,12 @@ uv run pytest
 STRIPE_API_KEY=not-a-key uv run countersign check-config   # refuses to start
 ```
 
-To watch Claude work a refund against an in-memory Stripe, set `ANTHROPIC_API_KEY` and run this. It needs no Stripe key and costs about $0.03:
+To watch Claude work a refund against an in-memory Stripe, set `ANTHROPIC_API_KEY` and run this. It needs no Stripe key, and each ticket costs $0.03 to $0.05:
 
 ```bash
-uv run countersign run --fake examples/tickets/refund-on-fake.json
+uv run countersign run --fake examples/tickets/refund-on-fake.json     # refunded
+uv run countersign run --fake examples/tickets/approval-on-fake.json   # waits for a person
+uv run countersign run --fake examples/tickets/dispute-on-fake.json    # saves a draft
 uv run countersign audit verify
 ```
 

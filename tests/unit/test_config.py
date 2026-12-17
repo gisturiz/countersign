@@ -66,7 +66,7 @@ def test_bad_policy_refuses_to_start(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     policy = tmp_path / "policy.yaml"
-    policy.write_text("version: 1\ninvariants: []\nrules: []\n")
+    policy.write_text("version: 1\ninvariants: []\nrules: []\napprovals: {expiry_minutes: 240}\n")
     monkeypatch.setenv("STRIPE_API_KEY", TEST_RESTRICTED)
     monkeypatch.setenv("COUNTERSIGN_POLICY", str(policy))
     assert main(["check-config"]) == 2

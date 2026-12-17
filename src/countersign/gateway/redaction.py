@@ -55,6 +55,7 @@ class Redactor:
 
     def __init__(self) -> None:
         self._labels: dict[tuple[str, str], str] = {}
+        self._originals: dict[str, str] = {}
         self._counts: dict[str, int] = {}
         self._known: dict[str, str] = {}
 
@@ -85,6 +86,10 @@ class Redactor:
         text = _POSTCODE.sub(self._whole("ADDRESS"), text)
         return _NAME.sub(lambda m: m[1] + self._label("NAME", m[2]), text)
 
+    def restore(self, text: str) -> str:
+        """Put real values back, for a local file that only a human reads. Keys stay masked."""
+        return _PLACEHOLDER.sub(lambda m: self._originals.get(m[0], m[0]), text)
+
     def _phone(self, match: re.Match[str]) -> str:
         digits = re.sub(r"\D", "", match[0])
         if not 10 <= len(digits) <= 15 or _DATE.match(match[0]):
@@ -99,6 +104,7 @@ class Redactor:
         if key not in self._labels:
             self._counts[kind] = self._counts.get(kind, 0) + 1
             self._labels[key] = f"[{kind}_{self._counts[kind]}]"
+            self._originals[self._labels[key]] = value
         return self._labels[key]
 
 

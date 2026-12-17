@@ -34,7 +34,10 @@ def test_only_the_gateway_and_seeding_reach_stripe() -> None:
     outside = {
         p for p in users_of("countersign.stripe_client") if not p.startswith("stripe_client/")
     }
-    assert outside == {"gateway/gateway.py", "gateway/tools.py", "seeding.py", "app.py"}
+    assert outside == {
+        *("gateway/gateway.py", "gateway/tools.py", "gateway/executor.py", "gateway/approvals.py"),
+        *("seeding.py", "app.py"),
+    }
 
 
 def test_only_the_live_transport_reads_the_raw_key() -> None:
@@ -42,13 +45,13 @@ def test_only_the_live_transport_reads_the_raw_key() -> None:
     assert users == {"live.py"}
 
 
-def test_only_the_gateway_creates_refunds() -> None:
+def test_only_the_executor_creates_refunds() -> None:
     users = {
         p.relative_to(SOURCE).as_posix()
         for p in SOURCE.rglob("*.py")
         if ".create_refund(" in p.read_text()
     }
-    assert users == {"gateway/gateway.py"}
+    assert users == {"gateway/executor.py"}
 
 
 def test_policy_decisions_have_no_outside_inputs() -> None:
