@@ -97,10 +97,11 @@ class Decision:
 
 | Kind | Tools |
 |---|---|
-| Read | `get_customer`, `get_charge`, `get_payment_intent`, `list_charges`, `list_refunds`, `get_dispute`, `get_payout`, `get_order_context` (synthetic shipping and messages) |
+| Read | `get_customer`, `list_charges`, `get_charge`, `get_payment_intent`, `list_refunds`, `list_disputes`, `get_dispute`, `list_payouts`, `get_payout`, `get_order_context` (synthetic shipping facts; message text from M3) |
 | Stripe write | `create_refund` |
 | Local write | `save_evidence_draft`, `finish_ticket` |
 
+- `get_customer`, `list_charges` and `list_payouts` take no arguments. They always use the ticket's verified requester, so the model can't point them at someone else.
 - Schemas are strict: unknown fields are rejected, and IDs must match their Stripe prefix.
 - The gateway derives the idempotency key from ticket, action and parameters. The model never supplies it.
 - `finish_ticket` carries the outcome, the reply and the cited IDs. A check blocks claims of refunds the ledger doesn't show, and stops stolen, lost or fraud-related decline reasons being disclosed to the customer.
@@ -227,7 +228,7 @@ Startup accepts only `sk_test_` and `rk_test_`. Use a restricted `rk_test_` key:
 | Charges and refunds | Write for refunds, otherwise Read |
 | Everything else | None |
 
-M2 confirms the exact dashboard labels and whether refund write also allows creating charges. The seed script uses a separate key that the agent process never loads.
+These permissions are not yet confirmed against Stripe. `pytest -m live` checks that every read works and that the key can't write disputes, customers or payments. The seed script uses a separate key in `.env.seed`, and the agent refuses to start if it can see that key.
 
 Disputes stay read-only because Stripe's evidence update **submits by default**. Without write permission, the agent can't submit evidence even if our own code is wrong.
 

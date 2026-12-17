@@ -1,6 +1,6 @@
 # Plan
 
-**Status:** M1 built on 2026-12-17. M2 is next and needs Stripe test keys.
+**Status:** M1 done. M2 is built and tested against the fake; its live checks wait for Stripe test keys.
 
 Countersign is a reference payment-operations agent on Stripe **test mode**. The LLM proposes; a deterministic policy engine decides.
 

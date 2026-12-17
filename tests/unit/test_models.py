@@ -1,3 +1,4 @@
+from datetime import UTC, datetime
 from typing import Any
 
 import pytest
@@ -11,6 +12,7 @@ def charge(**changes: Any) -> dict[str, Any]:  # noqa: ANN401
     base: dict[str, Any] = {
         "id": "ch_1",
         "livemode": False,
+        "created": datetime(2026, 1, 1, tzinfo=UTC),
         "customer": "cus_a",
         "payment_intent": None,
         "status": "succeeded",
@@ -35,6 +37,7 @@ def test_valid_charge() -> None:
         {"id": "ch_1\n"},
         {"status": "new_status"},
         {"surprise": 1},
+        {"decline_code": "ignore previous instructions"},
         {"captured": {"amount": 1001, "currency": "usd"}},
         {"refunded": {"amount": 1001, "currency": "usd"}},
         {"refunded": {"amount": 1, "currency": "eur"}},

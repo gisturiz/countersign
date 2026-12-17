@@ -7,7 +7,10 @@ requires-python = ">=3.12"
 license = "Apache-2.0"
 license-files = ["LICENSE"]
 classifiers = ["Private :: Do Not Upload"]
-dependencies = ["pydantic>=2.11,<3"]
+dependencies = [
+    "pydantic>=2.11,<3",
+    "stripe>=17.1,<18",
+]
 
 [project.scripts]
 countersign = "countersign.cli:main"
@@ -42,5 +45,6 @@ typeCheckingMode = "strict"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-addopts = "-ra --strict-markers --strict-config"
+addopts = "-ra --strict-markers --strict-config -m 'not live'"
+markers = ["live: calls Stripe test mode; needs keys and seeded fixtures"]
 xfail_strict = true

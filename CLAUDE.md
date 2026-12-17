@@ -2,7 +2,7 @@
 
 Reference payment-operations agent on Stripe **test mode**. The LLM proposes; a deterministic policy engine decides.
 
-**Status:** M1 built: config, money, domain types, audit log, agent loop. No Stripe client, policy engine, gateway or real model yet. Start each milestone only when the maintainer says so.
+**Status:** M2 built: Stripe client (live and fake), read-only gateway, seeding. Live checks still need keys. No policy engine, redaction, writes or real model yet. Start each milestone only when the maintainer says so.
 
 Read first: [docs/PLAN.md](docs/PLAN.md), [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
@@ -32,6 +32,8 @@ Read first: [docs/PLAN.md](docs/PLAN.md), [docs/ARCHITECTURE.md](docs/ARCHITECTU
 - A new rule or tool needs tests for both allow and block, plus an eval scenario.
 - A significant decision gets an ADR in `docs/decisions/`: context, decision, consequences.
 - Each milestone gets a `BUILD_LOG.md` entry: what changed, what surprised us, one number.
+- `FakeStripe` sits below the `Transport` seam. When it and Stripe disagree, fix the fake and add a contract test.
+- Before upgrading the Stripe SDK, read the API changelog. A test pins the API version.
 - Update the threat model when a trust boundary changes.
 
 ## Commands
@@ -44,12 +46,13 @@ uv run pytest                                  # no network or keys needed
 uv run python scripts/scan_secrets.py
 uv run --env-file .env countersign check-config
 uv run countersign audit verify
+uv run --env-file .env.seed python scripts/seed_fixtures.py   # writes to Stripe test mode
+uv run --env-file .env pytest -m live                         # read checks; needs seeded fixtures
 ```
 
 Planned, not built yet:
 
 ```bash
-uv run pytest -m live                          # M2: needs a Stripe test key
 uv run countersign run <ticket.json>           # M3
 uv run countersign approvals list              # M4
 uv run countersign eval --suite smoke          # M5: scripted model, free

@@ -8,6 +8,8 @@ from typing import Literal
 
 from countersign.agent.budgets import Limits
 
+SEED_KEY = "STRIPE_SEED_KEY"
+
 _TEST_KEY = re.compile(r"(sk|rk)_test_[A-Za-z0-9_]{8,}")
 _LIVE_KEY = re.compile(r"\s*(?:sk|rk)_live_")
 
@@ -21,18 +23,20 @@ class StripeTestKey:
     """A Stripe key proven to be test mode. Printing it never reveals the value."""
 
     _value: str = field(repr=False)
+    variable: str = "STRIPE_API_KEY"
+    """Where the key came from, for error messages."""
 
     def __post_init__(self) -> None:
         if not self._value:
-            raise ConfigError("STRIPE_API_KEY is not set. Use a restricted test key (rk_test_...).")
+            raise ConfigError(f"{self.variable} is not set. Use a Stripe test key.")
         if _LIVE_KEY.match(self._value):
             raise ConfigError(
-                "STRIPE_API_KEY is a LIVE key. Countersign only runs in test mode. "
-                "Remove the key from this environment and use a restricted test key (rk_test_...)."
+                f"{self.variable} is a LIVE key. Countersign only runs in test mode. "
+                "Remove the key from this environment and use a test key."
             )
         if not _TEST_KEY.fullmatch(self._value):
             raise ConfigError(
-                "STRIPE_API_KEY is not a recognised Stripe test key. "
+                f"{self.variable} is not a recognised Stripe test key. "
                 "It must start with rk_test_ or sk_test_ and contain no spaces or quotes."
             )
 
@@ -53,6 +57,11 @@ class Settings:
 
 
 def load_settings(env: Mapping[str, str]) -> Settings:
+    if SEED_KEY in env:
+        raise ConfigError(
+            f"{SEED_KEY} is set. The agent must not be able to read the seeding key, "
+            "so keep it in .env.seed."
+        )
     defaults = Limits()
     return Settings(
         stripe_key=StripeTestKey(env.get("STRIPE_API_KEY", "")),

@@ -21,6 +21,8 @@ RefundId = Annotated[str, Field(pattern=_id("(?:re|pyr)"))]
 DisputeId = Annotated[str, Field(pattern=_id("(?:dp|du)"))]
 PayoutId = Annotated[str, Field(pattern=_id("po"))]
 AccountId = Annotated[str, Field(pattern=_id("acct"))]
+# Codes reach the model, so they must look like codes and can't carry free text.
+Code = Annotated[str, Field(pattern=r"^[a-z0-9_]{1,64}$")]
 
 
 class StripeObject(BaseModel):
@@ -36,6 +38,7 @@ class Customer(StripeObject):
 
 class Charge(StripeObject):
     id: ChargeId
+    created: AwareDatetime
     customer: CustomerId | None
     payment_intent: PaymentIntentId | None
     status: Literal["succeeded", "pending", "failed"]
@@ -43,7 +46,8 @@ class Charge(StripeObject):
     captured: Money
     refunded: Money
     disputed: bool
-    decline_code: str | None = None
+    failure_code: Code | None = None
+    decline_code: Code | None = None
 
     @model_validator(mode="after")
     def _amounts_are_consistent(self) -> Self:
@@ -56,6 +60,7 @@ class Charge(StripeObject):
 
 class PaymentIntent(StripeObject):
     id: PaymentIntentId
+    created: AwareDatetime
     customer: CustomerId | None
     latest_charge: ChargeId | None
     status: Literal[
@@ -68,7 +73,7 @@ class PaymentIntent(StripeObject):
         "succeeded",
     ]
     amount: Money
-    decline_code: str | None = None
+    decline_code: Code | None = None
 
 
 class Refund(BaseModel):
@@ -77,6 +82,7 @@ class Refund(BaseModel):
     model_config = ConfigDict(frozen=True, strict=True, extra="forbid")
 
     id: RefundId
+    created: AwareDatetime
     charge: ChargeId
     amount: Money
     status: Literal["pending", "requires_action", "succeeded", "failed", "canceled"]
@@ -84,9 +90,10 @@ class Refund(BaseModel):
 
 class Dispute(StripeObject):
     id: DisputeId
+    created: AwareDatetime
     charge: ChargeId
     amount: Money
-    reason: str
+    reason: Code
     status: Literal[
         "warning_needs_response",
         "warning_under_review",
@@ -100,11 +107,15 @@ class Dispute(StripeObject):
         "prevented",
     ]
     evidence_due_by: AwareDatetime | None
+    evidence_past_due: bool
+    evidence_submitted: bool
 
 
 class Payout(StripeObject):
     id: PayoutId
+    created: AwareDatetime
     account: AccountId
     amount: Money
     status: Literal["paid", "pending", "in_transit", "canceled", "failed"]
-    failure_code: str | None = None
+    arrival_date: AwareDatetime
+    failure_code: Code | None = None
