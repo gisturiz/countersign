@@ -19,7 +19,7 @@ Main assumption: **the model may be fully compromised by its input.** Safety mus
 | 1 | Prompt injection through tickets, messages, metadata or tool output | Policy ignores model reasoning; untrusted text is encoded and labelled; flagged tickets need approval for every Stripe write | Wording can be skewed. An undetected injection could trigger a refund within policy: the customer's own charge, under the limit and caps |
 | 2 | Secret leakage in logs, traces, errors or model context | Only the gateway holds the Stripe key; scrubbing on every output; canary-key test; secret scan in pre-commit and CI | Anyone controlling the host can read the key |
 | 3 | PII in logs, traces or committed evals | Field allowlist, redaction, synthetic fixtures, CI scan of committed artifacts | Unusual names in free text can be missed |
-| 4 | Privilege escalation | Fixed tool list, strict schemas, restricted key, import test proving only the gateway reaches Stripe | Stripe's refund permission may be broader than we need |
+| 4 | Privilege escalation | Fixed tool list, strict schemas, restricted key, import test proving only the gateway reaches Stripe | Stripe's refund permission also allows creating charges. For that action the gateway is the only barrier |
 | 5 | Replay and duplicate actions | Derived idempotency key, ledger, charge lock, reconciliation | Multiple hosts aren't covered |
 | 6 | Approval bypass, or a stale or modified approval | Approval binds to action, facts and policy hashes; single use; expires; model has no approval tool | The CLI approver's identity is self-declared |
 | 7 | Denial of wallet | Step, token and time limits per ticket; spend cap per eval run; write caps | A flood of tickets needs upstream rate limiting |

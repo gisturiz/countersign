@@ -6,7 +6,7 @@ A reference AI agent for payment operations. **The LLM proposes; a deterministic
 
 ## Status
 
-Early development. Milestone 1 of 6 is built: the live-key guard, money types, hash-chained audit log and bounded agent loop. **There is no Stripe access, policy engine or real model yet**, so it can't work a ticket. See the [plan](docs/PLAN.md).
+Early development, milestone 2 of 6. Built so far: the live-key guard, hash-chained audit log, bounded agent loop, and read-only tools that only see the ticket's own customer. The reads are confirmed against Stripe test mode. There is no policy engine, refund tool or real model yet. See the [plan](docs/PLAN.md).
 
 ## Try what exists
 

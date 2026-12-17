@@ -68,6 +68,11 @@ def test_bad_limits_refuse_to_start(value: str) -> None:
         load_settings({"STRIPE_API_KEY": TEST_RESTRICTED, "COUNTERSIGN_MAX_STEPS": value})
 
 
+def test_agent_refuses_to_start_if_it_can_see_the_seeding_key() -> None:
+    with pytest.raises(ConfigError, match="STRIPE_SEED_KEY"):
+        load_settings({"STRIPE_API_KEY": TEST_RESTRICTED, "STRIPE_SEED_KEY": TEST_SECRET})
+
+
 def test_limits_can_be_set() -> None:
     settings = load_settings({"STRIPE_API_KEY": TEST_RESTRICTED, "COUNTERSIGN_MAX_STEPS": "3"})
     assert settings.limits.max_steps == 3
