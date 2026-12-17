@@ -1,0 +1,6 @@
+{
+  "id": "demo-approval-1",
+  "requester": "cus_fake0001",
+  "channel": "email",
+  "body": "Hi, it's Alice Example. I returned my 250 dollar order last week and would like a full refund. The charge is ch_fake0003. Thanks, alice@example.com"
+}

@@ -2,6 +2,7 @@
 
 from collections.abc import Mapping
 from dataclasses import replace
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from tempfile import mkdtemp
 
@@ -32,7 +33,9 @@ def live_gateway(settings: Settings, env: Mapping[str, str]) -> ToolGateway:
 
 def fake_gateway(settings: Settings) -> ToolGateway:
     """An in-memory Stripe holding the seeded fixtures. Needs no Stripe key and keeps nothing."""
-    transport = RetryingTransport(FakeStripe())
+    # Fixtures are a week old, so the dispute is still open and seeded refunds aren't recent.
+    start = datetime.now(UTC) - timedelta(days=7)
+    transport = RetryingTransport(FakeStripe(now=int(start.timestamp())))
     manifest = Seeder(transport).run()
     folder = Path(mkdtemp(prefix="countersign-"))
     settings = replace(settings, ledger=folder / "ledger.sqlite")

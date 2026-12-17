@@ -1,6 +1,6 @@
 # Plan
 
-**Status:** M1 to M4 done. M4 is tested on the fake; its one new live check still has to be run. M5 is next.
+**Status:** M1 to M4 done. M4's live check passes. Claude's approval ticket worked on the fake; its dispute draft still needs a run. M5 is next.
 
 Countersign is a reference payment-operations agent on Stripe **test mode**. The LLM proposes; a deterministic policy engine decides.
 
