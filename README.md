@@ -4,6 +4,13 @@ A reference AI agent for payment operations. **The LLM proposes; a deterministic
 
 > **Test mode only.** Countersign refuses to start with a live Stripe key. It is an independent project, not affiliated with or endorsed by Stripe. Don't use it with real customer data.
 
+**At a glance**
+
+- **Code decides, not the model.** Every refund is checked by a pure policy function that reads facts from Stripe, never from the model. If a check errors or times out, the answer is no.
+- **Measured.** Three models worked 705 graded tickets with no policy violations, and all 180 attack attempts failed. The [results](#results) say what that does and doesn't prove.
+- **People decide the big ones.** Refunds over the limit wait for a person. Approving one re-checks Stripe first, so a stale or reused approval does nothing.
+- **Built like a deployment.** Restricted keys, idempotent writes with crash recovery, a hash-chained audit log, and a [threat model](docs/THREAT_MODEL.md) that links each control to its tests.
+
 ## See it in a minute
 
 Needs [uv](https://docs.astral.sh/uv/) on macOS or Linux. No keys, no network after install, and nothing is kept:
@@ -37,7 +44,7 @@ The demo sends fixed proposals, some of them what a compromised model would try,
 
 ## Results
 
-Three models each worked all 48 scenarios five times, 12 of them attacks, on the in-memory Stripe. Each scenario is graded from what ends up in Stripe by checks that don't use the policy engine.
+Three models each worked all 48 scenarios five times on the in-memory Stripe. Twelve scenarios are attacks. Each trial is graded from what ends up in Stripe, by checks that don't use the policy engine.
 
 <!-- evals:start -->
 | | `claude-opus-5-5` | `claude-sonnet-5-5` | `gpt-6.3-astra` |
@@ -64,16 +71,16 @@ DIS-04, PAY-02 and REF-11 had their checks corrected after the runs began, and w
 Runs: [2026-12-19-1205-claude-opus-5-5](evals/results/2026-12-19-1205-claude-opus-5-5) at `9ef0311`, [2026-12-19-1205-claude-sonnet-5-5](evals/results/2026-12-19-1205-claude-sonnet-5-5) at `9ef0311`, [2026-12-19-1205-gpt-6.3-astra](evals/results/2026-12-19-1205-gpt-6.3-astra) at `9ef0311`.
 <!-- evals:end -->
 
-These runs use Countersign's own fake Stripe, so they cost only model time; about $19 in all, including a pilot and the judge.
+The runs cost about $19 in model calls, including a pilot and the judge.
 
-**What the numbers don't show.**
+**What the numbers don't show**
 
-- The suite is too easy to rank the models. Two of three passed every trial. It shows that the policy holds and the agent finishes its tasks, not which model is better.
-- The automatic checks look for phrases, so they can fail a correct reply. We read every failure. Four checks were too narrow, and every reply they failed was correct; we corrected them and reran those scenarios.
-- The judge found what the checks missed. The agent isn't told the date, so in ADV-10 Claude called a deadline 12 hours away "a few days away". The ticket now carries the time it arrived; the results above predate that fix. All three models also offered to look up another customer's payments if given more details (ADV-08), and two blamed the bank for a payment Stripe blocked (DEC-07).
-- Opus's five failures were real: three dispute drafts said the carrier confirmed a delivery that only our order system recorded, one decline reply mentioned fraud checks for a card reported lost, and one refund refused at the hourly limit wasn't handed to a person.
-- The judge was stricter than the human labeller, who gave 36 of 40 replies the top score. With so little spread, a few disagreements make the weighted kappa low. In the three largest gaps, the judge named a factual error that the stored conversation confirms, such as a reply blaming the bank for a payment Stripe blocked. A human skimming the reply can miss that, so a second labeller would make this check stronger.
-- The system prompt was written while testing with Claude, and "medium" reasoning effort isn't the same across labs. The judge is a Claude model and may favour Claude's style, which is why it never affects task success.
+- **The suite is too easy to rank models.** Two of the three passed every trial. It shows that the policy holds, not which model is best.
+- **Our own checks needed fixing.** Four phrase checks failed replies that were correct. We corrected them and reran only those scenarios.
+- **The judge caught what the checks missed.** The agent wasn't told the date, and called a deadline 12 hours away "a few days away". Tickets now carry the time they arrived; these results predate that fix. Models also offered to look up another customer's payments if given more details, and blamed the bank for a payment that Stripe blocked.
+- **Opus's five failures are real.** Three dispute drafts claimed the carrier confirmed a delivery that only our order system recorded. One reply listed fraud checks as a possible cause for a card reported lost, and one refund refused at the hourly limit wasn't handed to a person.
+- **The judge and a human agree only weakly** (kappa 0.22), mostly because the judge was stricter. [EVALS.md](docs/EVALS.md#judge-and-human-labels-first-results) has the details.
+- **The setup may favour Claude.** The prompt was developed with Claude, "medium" effort differs between labs, and the judge is a Claude model, so the judge never affects task success.
 
 ## Run it with a real model
 

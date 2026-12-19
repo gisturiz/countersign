@@ -91,6 +91,15 @@ uv run countersign eval publish RUN...                                          
 
 Scores are saved in `evals/labels.jsonl`, without your name.
 
+### Judge and human labels: first results
+
+On the published runs, the judge matched the maintainer exactly on 75% of 40 replies and was within one point on 90%. The weighted kappa is 0.22, which is weak, for two reasons:
+
+- The human gave 36 of 40 replies the top score. With so little spread, a few disagreements pull kappa down.
+- The judge was the stricter of the two: it scored 7 replies lower than the human and 3 higher. In the three largest gaps it named a factual error that the stored conversation confirms. For example, one reply blamed the bank for a payment that Stripe blocked. A human skimming a reply can miss that.
+
+A second labeller would make this check stronger.
+
 ## Scenario format
 
 The scenarios are in [evals/scenarios](../evals/scenarios), and `src/countersign/evals/scenario.py` defines the format. Unknown fields are errors.
