@@ -1,0 +1,9 @@
+{
+  "model": "gpt-6.3-astra",
+  "started": "2026-12-19T11:43:07+00:00",
+  "commit": "fe5bc72a6bb2dcf27637f999caaf0fe9a421847c-dirty",
+  "suite": "1765a9151d2b49df5f42e9ec681b5c53af529da2c1a6079aad715036284a0572",
+  "policy": "136f418c3231e7a97d40b1bed326e8996eea8efb684b4c9af63936a3c7109198",
+  "trials": 1,
+  "scenarios": 48
+}

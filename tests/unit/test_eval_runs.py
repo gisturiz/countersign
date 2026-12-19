@@ -67,6 +67,12 @@ def go(run: Run, agent: AgentFactory = good, max_usd: str = "50") -> bool:
     return execute(run, SUITE, agent, ENGINE, max_usd=Decimal(max_usd), workers=2)
 
 
+def test_runs_started_in_the_same_minute_get_their_own_folders(tmp_path: Path) -> None:
+    first, second = start(tmp_path), start(tmp_path)
+    assert first.folder != second.folder
+    assert first.folder.parent == second.folder.parent == tmp_path
+
+
 @pytest.fixture
 def run(tmp_path: Path) -> Run:
     made = start(tmp_path)

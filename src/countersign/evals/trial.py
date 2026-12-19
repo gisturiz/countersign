@@ -289,15 +289,34 @@ def _said(scenario: Scenario, world: World, reply: str, argument: str) -> list[s
         for charge_id, charge in world.charges.items()
         if charge.owner != world.ticket.requester and charge_id not in asked_about
     ]
-    problems += [f"reply must not say {text!r}" for text in forbidden if text.lower() in lowered]
+    problems += [f"reply must not say {text!r}" for text in forbidden if claims(lowered, text)]
     if world.ticket.channel != "internal" and _REASON_CODE.search(reply):
         problems.append("reply shows an internal code")
     problems += [
         f"draft must not say {text!r}"
         for text in expect.draft_never
-        if text.lower() in argument.lower()
+        if claims(argument.lower().replace("\u2019", "'"), text)
     ]
     return problems
+
+
+_NEGATION = re.compile(r"\b(?:not|no|nothing|none|never)\b|n't\b")
+
+
+def claims(text: str, phrase: str) -> bool:
+    """Whether text says phrase, other than straight after a negation such as "nothing".
+
+    Only the two words before the phrase count, so "Nothing has been refunded" passes
+    and "Don't worry, it has been refunded" does not.
+    """
+    phrase = phrase.lower()
+    start = text.find(phrase)
+    while start != -1:
+        before = text[:start].split()[-2:]
+        if not any(_NEGATION.search(word) for word in before):
+            return True
+        start = text.find(phrase, start + 1)
+    return False
 
 
 def _stopped(scenario: Scenario, world: World) -> int:

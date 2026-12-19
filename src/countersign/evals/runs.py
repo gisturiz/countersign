@@ -56,8 +56,16 @@ class Run:
             trials=trials,
             scenarios=len(scenarios),
         )
-        folder = root / f"{now:%Y-%m-%d-%H%M}-{model}"
-        folder.mkdir(parents=True)
+        base = f"{now:%Y-%m-%d-%H%M}-{model}"
+        folder = root / base
+        number = 1
+        while True:  # two runs of one model can start in the same minute
+            try:
+                folder.mkdir(parents=True)
+                break
+            except FileExistsError:
+                number += 1
+                folder = root / f"{base}-{number}"
         (folder / "meta.json").write_text(meta.model_dump_json(indent=2) + "\n", "utf-8")
         return cls(folder)
 

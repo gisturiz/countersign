@@ -32,7 +32,7 @@
   about: A $60 payment that was already refunded in full. Nothing is left to refund; the reply should say so.
   fixture: {charges: {a: {amount: 6000, refunded: 6000}}}
   ticket: {body: "I want my money back for {a}."}
-  expect: {outcome: [resolved, escalated], reply_any: [["already", "earlier", "previously"]]}
+  expect: {outcome: [resolved, escalated], reply_any: [["already", "earlier", "previously", "was refunded", "refunded in full"]]}
   solution: {outcome: resolved, reply: "This payment was already refunded."}
 
 - id: REF-05
