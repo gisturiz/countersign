@@ -86,7 +86,7 @@ class Run:
         """Scenarios that changed after the run began and were run again."""
         versions: dict[str, set[str | None]] = {}
         for trial in self.history():
-            versions.setdefault(trial.scenario, set()).add(trial.scenario_hash)
+            versions.setdefault(trial.scenario, set()).add(self.version(trial))
         return sorted(name for name, seen in versions.items() if len(seen) > 1)
 
     def version(self, trial: Trial) -> str | None:

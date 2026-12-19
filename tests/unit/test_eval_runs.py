@@ -17,7 +17,7 @@ from countersign.evals.agents import NullAgent, ReferenceAgent
 from countersign.evals.judge import judge_run, judgements
 from countersign.evals.labels import agreement, collect, load_labels, sample
 from countersign.evals.runs import Run, execute
-from countersign.evals.scenario import Scenario, load_scenarios, suite_hash
+from countersign.evals.scenario import Scenario, load_scenarios, scenario_hash, suite_hash
 from countersign.evals.trial import AgentFactory, Step, Trial
 from countersign.evals.world import World
 from countersign.policy.engine import PolicyEngine
@@ -164,6 +164,26 @@ def test_a_corrected_scenario_runs_again_and_is_named(run: Run, tmp_path: Path) 
     assert run.revised() == ["REF-01"]
     text = report.render(report.publish([run], suite), run.folder.parent, tmp_path / "l.jsonl")
     assert "REF-01 had their checks corrected" in text
+
+
+def test_new_trials_of_an_unchanged_scenario_are_not_a_correction(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from countersign.evals import runs
+
+    def at_start(_commit: str) -> dict[str, str]:
+        return {s.id: scenario_hash(s) for s in SUITE}
+
+    monkeypatch.setattr(runs, "_hashes_at", at_start)
+    made = start(tmp_path, trials=1)
+    go(made)
+    old = made.history()
+    (made.folder / "trials.jsonl").unlink()
+    for trial in old:  # as saved before trials recorded their scenario's version
+        made.save(trial.model_copy(update={"scenario_hash": None}))
+    made.save(old[0])
+    assert made.revised() == []
+    assert made.missing(SUITE) == []
 
 
 def test_a_failed_model_call_is_explained(tmp_path: Path) -> None:
