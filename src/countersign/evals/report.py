@@ -196,13 +196,17 @@ def _notes(models: Sequence[Metrics], runs: Sequence[Run], agreed: Agreement | N
         ]
     elif any(m.judge for m in models):
         notes += ["The judge hasn't been checked against human labels yet.", ""]
+    revised: dict[tuple[str, ...], list[str]] = {}
     for metrics in models:
         if metrics.revised:
-            notes += [
-                f"For `{metrics.model}`, {', '.join(metrics.revised)} had their checks corrected "
-                "after the run began and were run again; see the build log.",
-                "",
-            ]
+            revised.setdefault(tuple(metrics.revised), []).append(f"`{metrics.model}`")
+    for names, who in revised.items():
+        subject = "every model" if len(who) == len(models) else ", ".join(who)
+        notes += [
+            f"{_listed(names)} had their checks corrected after the runs began, and were run "
+            f"again for {subject}. The build log explains each correction.",
+            "",
+        ]
     sources = ", ".join(
         f"[{run.id}](evals/results/{run.id}) at `{run.meta.commit[:7]}`" for run in runs
     )
@@ -229,6 +233,10 @@ def failures(run: Run) -> list[str]:
             why = sorted({p for t in bad for p in (*t.violations, *t.problems, t.status)})
             lines.append(f"{name}: {len(bad)} of {len(trials)} failed: {'; '.join(why)}")
     return lines
+
+
+def _listed(names: Sequence[str]) -> str:
+    return names[0] if len(names) == 1 else f"{', '.join(names[:-1])} and {names[-1]}"
 
 
 def _share(flags: Iterable[bool]) -> float:

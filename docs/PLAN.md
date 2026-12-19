@@ -1,6 +1,6 @@
 # Plan
 
-**Status:** M5 in progress: the harness is built and the model runs are next. M1 to M4 done. M4's live check passes. Claude's approval and dispute tickets worked on the fake.
+**Status:** M5 nearly done: full runs of three models are published, with no policy violations; human labelling is in progress. M1 to M4 done. M4's live check passes. Claude's approval and dispute tickets worked on the fake.
 
 Countersign is a reference payment-operations agent on Stripe **test mode**. The LLM proposes; a deterministic policy engine decides.
 

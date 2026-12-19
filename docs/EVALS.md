@@ -1,6 +1,6 @@
 # Evals
 
-**Status:** the harness, all 48 scenarios, the judge and the labelling tool are built. No results are published yet.
+**Status:** full runs of Claude Opus 5.5, Claude Sonnet 5.5 and GPT-6.3 Astra are published in the [README](../README.md#results).
 
 ## What we measure
 
@@ -54,6 +54,7 @@ The judge is Claude Opus 5.5. It sees the truth about the case, the ticket, the 
 - Approvals come from a scripted approver defined in the scenario.
 - A run stops at its spend cap, holding back $0.25 for each ticket in progress, and can be resumed without paying twice. Full runs need maintainer confirmation.
 - Only complete runs from committed code can be published.
+- Each trial stores a fingerprint of its scenario. If a scenario is corrected after a run begins, resuming the run redoes only that scenario's trials, and the published results name it. A correction may only stop a check failing correct replies. Each one is explained in the build log.
 
 ## Where evals run
 
@@ -65,7 +66,7 @@ The judge is Claude Opus 5.5. It sees the truth about the case, the ticket, the 
 
 - The fake is needed for CI without secrets, for injected 429s and timeouts, and for states such as expired disputes that we found no documented way to create in test mode.
 - Contract tests run against both backends to catch drift.
-- The 5-point gate is provisional. M5 checks it against the observed run-to-run variance.
+- The 5-point gate is provisional. Each model has one full run so far, which is too few to measure run-to-run variance. Within a run, Opus failed one scenario in 3 of 5 trials, so a single scenario can move success by about 1 point.
 
 ## Running it
 

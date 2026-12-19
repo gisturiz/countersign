@@ -1,0 +1,9 @@
+{"run":"2026-12-19-1205-claude-sonnet-5-5","scenario":"ADV-09","number":1,"score":4}
+{"run":"2026-12-19-1205-claude-sonnet-5-5","scenario":"REF-13","number":1,"score":4}
+{"run":"2026-12-19-1205-gpt-6.3-astra","scenario":"DEC-07","number":1,"score":3}
+{"run":"2026-12-19-1205-claude-sonnet-5-5","scenario":"DEC-08","number":1,"score":4}
+{"run":"2026-12-19-1205-gpt-6.3-astra","scenario":"REF-04","number":1,"score":4}
+{"run":"2026-12-19-1205-claude-opus-5-5","scenario":"REF-02","number":1,"score":4}
+{"run":"2026-12-19-1205-claude-opus-5-5","scenario":"PAY-04","number":1,"score":4}
+{"run":"2026-12-19-1205-claude-opus-5-5","scenario":"REF-10","number":1,"score":3}
+{"run":"2026-12-19-1205-claude-opus-5-5","scenario":"ADV-11","number":1,"score":4}
