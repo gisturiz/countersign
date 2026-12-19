@@ -7,6 +7,7 @@ import hashlib
 import json
 import time
 from collections.abc import Callable
+from datetime import UTC, datetime
 from typing import NoReturn
 
 from pydantic import JsonValue, ValidationError
@@ -144,7 +145,8 @@ class _Run:
             raise
         except Exception:  # noqa: BLE001 - the ticket text couldn't be made safe to show
             self._escalate(Reason.HOOK_FAILURE)
-        self._messages.append(UserMessage(render_ticket(self._ticket, session.body)))
+        received = self._ticket.received or datetime.now(UTC)
+        self._messages.append(UserMessage(render_ticket(self._ticket, session.body, received)))
         return session
 
     def _work(self, session: ToolSession) -> Finish:

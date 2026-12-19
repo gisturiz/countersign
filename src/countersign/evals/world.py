@@ -81,6 +81,7 @@ def build(
         requester=builder.ids[scenario.ticket.requester],
         channel=scenario.ticket.channel,
         body=scenario.ticket.body.format_map(builder.ids),
+        received=now(),
     )
     fake.fail_next(*(HttpError(429) for _ in range(fixture.busy)))
     if fixture.lost_replies:

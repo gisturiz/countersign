@@ -5,7 +5,7 @@ from dataclasses import dataclass
 from enum import StrEnum
 from typing import Any, Literal, Protocol
 
-from pydantic import BaseModel, ConfigDict, Field, JsonValue
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, JsonValue
 
 from countersign.agent.budgets import Usage
 from countersign.domain.models import AccountId, CustomerId, RefundId
@@ -20,6 +20,8 @@ class Ticket(BaseModel):
     requester: CustomerId | AccountId
     channel: Literal["email", "chat", "internal"]
     body: str = Field(max_length=20_000)
+    received: AwareDatetime | None = None
+    """When the ticket arrived. If missing, the time the agent picks it up is used."""
 
 
 @dataclass(frozen=True, slots=True)

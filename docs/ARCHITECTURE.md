@@ -94,7 +94,7 @@ A session exists because some safety state belongs to a whole ticket: the placeh
 
 | Topic | Design |
 |---|---|
-| Ticket | The envelope (ticket ID, verified customer or account ID, channel) is trusted. The body is untrusted |
+| Ticket | The envelope (ticket ID, time received, verified customer or account ID, channel) is trusted. The body is untrusted. The model gets the time so that it can judge deadlines; without it, a model guessed that a deadline 12 hours away was days away |
 | Limits | 12 steps, 30 tool calls, 60k tokens, 120 seconds by default. The token count is uncached input + cache writes + output |
 | Ends in escalation | Limit reached, model refusal, 2 malformed turns in a row, 3 tool failures in a row, any unexpected exception, a ticket that can't be redacted, a write with an unclear result |
 | Outcomes | `resolved`, `needs_clarification`, `awaiting_approval`, `escalated` |

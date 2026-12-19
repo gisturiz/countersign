@@ -51,7 +51,7 @@ uv run countersign audit verify
 
 Zero violations in 235 trials only puts the true rate below about 1.3% (95% confidence). Trials repeat the same scenarios, so the real bound is weaker.
 
-The judge matched a human exactly on 67% of 9 replies and was within one point on 100% (weighted kappa 0.18).
+The judge matched a human exactly on 69% of 13 replies and was within one point on 92% (weighted kappa 0.01).
 
 DIS-04, PAY-02 and REF-11 had their checks corrected after the runs began, and were run again for every model. The build log explains each correction.
 
