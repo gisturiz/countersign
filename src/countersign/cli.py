@@ -15,6 +15,7 @@ from countersign.agent.types import Outcome, Reason, Ticket, WriteUnclearError
 from countersign.app import agent_loop, fake_gateway, live_gateway
 from countersign.audit.log import AuditError, verify
 from countersign.config import ConfigError, load_settings, load_stripe_key
+from countersign.demo import run_demo
 from countersign.evals import commands as evals
 from countersign.gateway.approvals import Approval, ApprovalDesk, ApprovalQueue
 from countersign.gateway.ledger import LedgerError
@@ -27,6 +28,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="countersign", description="Stripe test mode only.")
     commands = parser.add_subparsers(dest="command", required=True)
 
+    commands.add_parser("demo", help="a short tour on an in-memory Stripe; free, needs no keys")
     commands.add_parser("check-config", help="validate the environment without calling Stripe")
 
     run = commands.add_parser("run", help="work one ticket with a model (costs money)")
@@ -58,6 +60,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     audit_verify.add_argument("--expect-head", metavar="HASH", help="detects a truncated log")
 
     args = parser.parse_args(argv)
+    if args.command == "demo":
+        return _guarded(run_demo)
     if args.command == "check-config":
         return _check_config()
     if args.command == "run":

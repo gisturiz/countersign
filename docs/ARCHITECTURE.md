@@ -26,7 +26,7 @@ flowchart LR
   X --> O
 ```
 
-The pre-hook, executor and post-hook together form the `ToolGateway`. Tracing isn't built yet (M5).
+The pre-hook, executor and post-hook together form the `ToolGateway`. Tracing is off unless an OpenTelemetry endpoint is set ([EVALS.md](EVALS.md#tracing)).
 
 ## A refund that needs approval
 
