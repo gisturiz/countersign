@@ -6,6 +6,8 @@ Countersign is a reference payment-operations agent on Stripe **test mode**. The
 
 Related: [Architecture](ARCHITECTURE.md) · [Threat model](THREAT_MODEL.md) · [Evals](EVALS.md)
 
+> This plan was written before any code, and is kept as a record of how the project was scoped. Where it differs from the code, [ARCHITECTURE.md](ARCHITECTURE.md) and the code are right. [BUILD_LOG.md](../BUILD_LOG.md) says what each milestone actually changed.
+
 ## Milestones
 
 Effort is the coding agent's own working time, estimated from expected output size plus test runs. The maintainer's review, account setup and labelling come on top.
@@ -66,29 +68,29 @@ Effort is the coding agent's own working time, estimated from expected output si
 | Demo script and video placeholder | The demo fits in 2 minutes |
 | Threat model review against the code | Every listed control links to a test |
 
-## Proposed repo tree
+## Repository layout
+
+As built:
 
 ```text
 countersign/
-├── README.md  CLAUDE.md  SECURITY.md  CONTRIBUTING.md  BUILD_LOG.md  LICENSE
-├── pyproject.toml  uv.lock  .env.example  .pre-commit-config.yaml
-├── .github/workflows/
-├── policies/default.yaml
-├── prices/models.yaml            # versioned, dated model prices
-├── docs/
-│   ├── PLAN.md  ARCHITECTURE.md  THREAT_MODEL.md  EVALS.md  REDACTION.md
-│   └── decisions/                # one ADR per significant decision
+├── README.md  SECURITY.md  CONTRIBUTING.md  BUILD_LOG.md  CLAUDE.md  LICENSE
+├── policies/default.yaml          # the policy: invariants and tunable rules
+├── docs/                          # architecture, threat model, evals, configuration, demo
+│   └── decisions/                 # one ADR per significant decision
 ├── src/countersign/
-│   ├── agent/                    # loop, budgets, prompts, providers
-│   ├── domain/                   # entities, money, facts
-│   ├── policy/                   # engine, rules, loader          (pyright strict)
-│   ├── gateway/                  # hooks, redaction, executor     (pyright strict)
-│   ├── stripe_client/            # protocol, live, fake
-│   ├── tools/  approvals/  audit/  telemetry/
-│   └── config.py  cli.py
-├── evals/                        # scenarios, runner, oracle, judge, report, baseline
-├── scripts/                      # seed_fixtures.py, scan_artifacts.py
-└── tests/                        # unit, property, contract, integration
+│   ├── agent/                     # loop, budgets, prompts, Anthropic and OpenAI providers
+│   ├── policy/                    # pure policy engine and policy-file schema
+│   ├── gateway/                   # the only path to Stripe: hooks, redaction, executor,
+│   │                              #   approvals, ledger, evidence drafts
+│   ├── stripe_client/             # live transport and the in-memory fake
+│   ├── domain/  audit/            # money and Stripe types; hash-chained audit log
+│   ├── evals/                     # runner, independent oracle, judge, report
+│   └── cli.py  demo.py  prices.yaml
+├── evals/                         # scenarios, stored runs, baseline, human labels
+├── examples/tickets/              # tickets for `countersign run --fake`
+├── scripts/                       # seed_fixtures.py, scan_secrets.py
+└── tests/                         # unit, property, contract, integration (live ones are marked)
 ```
 
 ## Decisions
