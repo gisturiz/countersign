@@ -2,7 +2,7 @@
 
 Reference payment-operations agent on Stripe **test mode**. The LLM proposes; a deterministic policy engine decides.
 
-**Status:** M5 nearly done: results for three models are published; the human labels for the judge check are in progress. Start each milestone only when the maintainer says so.
+**Status:** M5 done: results for three models and the judge's agreement with 40 human labels are published. M6 is next. Start each milestone only when the maintainer says so.
 
 Read first: [docs/PLAN.md](docs/PLAN.md), [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 

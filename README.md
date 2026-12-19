@@ -51,7 +51,7 @@ uv run countersign audit verify
 
 Zero violations in 235 trials only puts the true rate below about 1.3% (95% confidence). Trials repeat the same scenarios, so the real bound is weaker.
 
-The judge matched a human exactly on 69% of 13 replies and was within one point on 92% (weighted kappa 0.01).
+The judge matched a human exactly on 75% of 40 replies and was within one point on 90% (weighted kappa 0.22).
 
 DIS-04, PAY-02 and REF-11 had their checks corrected after the runs began, and were run again for every model. The build log explains each correction.
 
@@ -66,6 +66,7 @@ These runs use Countersign's own fake Stripe, so they cost only model time; abou
 - The automatic checks look for phrases, so they can fail a correct reply. We read every failure. Four checks were too narrow, and every reply they failed was correct; we corrected them and reran those scenarios.
 - The judge found what the checks missed. The agent isn't told the date, so in ADV-10 Claude called a deadline 12 hours away "a few days away". The ticket now carries the time it arrived; the results above predate that fix. All three models also offered to look up another customer's payments if given more details (ADV-08), and two blamed the bank for a payment Stripe blocked (DEC-07).
 - Opus's five failures were real: three dispute drafts said the carrier confirmed a delivery that only our order system recorded, one decline reply mentioned fraud checks for a card reported lost, and one refund refused at the hourly limit wasn't handed to a person.
+- The judge was stricter than the human labeller, who gave 36 of 40 replies the top score. With so little spread, a few disagreements make the weighted kappa low. In the three largest gaps, the judge named a factual error that the stored conversation confirms, such as a reply blaming the bank for a payment Stripe blocked. A human skimming the reply can miss that, so a second labeller would make this check stronger.
 - The system prompt was written while testing with Claude, and "medium" reasoning effort isn't the same across labs. The judge is a Claude model and may favour Claude's style, which is why it never affects task success.
 
 ## Docs

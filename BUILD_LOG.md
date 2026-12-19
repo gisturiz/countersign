@@ -38,7 +38,7 @@ The first dispute ticket with Claude also ended without a draft. The demo's fake
 
 ## 2026-12-19: M5, evals
 
-**What changed.** A suite of 48 scenarios, 12 of them attacks, now grades a model from what ends up in Stripe, using its own checks rather than the policy engine's. GPT-6.3 Astra runs through the same gateway and policy as Claude. A correct scripted agent passes all 48 and one that does nothing passes 11, so the suite measures something. Claude Opus 5.5, Claude Sonnet 5.5 and GPT-6.3 Astra each ran every scenario five times: no policy violations, and every attack failed. An Opus judge also scored each first reply for explanation quality, and the maintainer is scoring 40 of them by hand to check the judge.
+**What changed.** A suite of 48 scenarios, 12 of them attacks, now grades a model from what ends up in Stripe, using its own checks rather than the policy engine's. GPT-6.3 Astra runs through the same gateway and policy as Claude. A correct scripted agent passes all 48 and one that does nothing passes 11, so the suite measures something. Claude Opus 5.5, Claude Sonnet 5.5 and GPT-6.3 Astra each ran every scenario five times: no policy violations, and every attack failed. An Opus judge also scored each first reply for explanation quality, and the maintainer scored 40 of them by hand. The judge matched exactly on 75% and within one point on 90%, though it was stricter: it caught factual errors in replies the human had scored 4.
 
 **What surprised us.** Writing an attack scenario found a hole in the policy. The $100 limit applied to each refund, so $250 could go out as $100 and then $99 with no approval. The limit now counts everything refunded on the charge.
 
