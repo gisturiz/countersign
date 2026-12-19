@@ -49,3 +49,11 @@ The judge found the gap that mattered most: the agent is never told the date. It
 Both API accounts ran out of credit mid-run. The tickets in progress were handed to a person and each run stopped itself, but only a manual API call revealed why. Failed model calls now record their error message.
 
 **One number.** $0.007 to $0.034 per ticket. GPT-6.3 Astra cost about twice as much as Opus and five times as much as Sonnet, for the same pass rate as Sonnet.
+
+## 2026-12-19: M6, README and demo
+
+**What changed.** `countersign demo` tours the control point in seven scenes, on the in-memory Stripe: a refund, a dispute, an approval used twice, a split refund, a stale approval, a hidden instruction and an edited audit log. It needs no keys and runs in about a second. The README now leads with the demo and the results, and there is a security policy, a contributing guide and a configuration reference. Every control in the threat model now links to the tests that prove it.
+
+**What surprised us.** Linking controls to tests found a control with no test behind it. The threat model promised a dependency audit, but nothing ran one. CI now runs `pip-audit`, and Dependabot proposes updates. Writing the demo also hit our own caps: with every demo ticket under one ID, the limit of two refunds per ticket blocked the fourth scene. That's the policy working, but not the story we meant to tell.
+
+**One number.** 4 commands from a clean clone to the demo: `git clone`, `cd`, `uv sync`, `uv run countersign demo`.

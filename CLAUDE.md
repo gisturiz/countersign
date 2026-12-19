@@ -2,7 +2,7 @@
 
 Reference payment-operations agent on Stripe **test mode**. The LLM proposes; a deterministic policy engine decides.
 
-**Status:** M5 done: results for three models and the judge's agreement with 40 human labels are published. M6 is next. Start each milestone only when the maintainer says so.
+**Status:** M1 to M6 done. The planned milestones are complete; start new work only when the maintainer says so.
 
 Read first: [docs/PLAN.md](docs/PLAN.md), [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
@@ -36,7 +36,7 @@ Read first: [docs/PLAN.md](docs/PLAN.md), [docs/ARCHITECTURE.md](docs/ARCHITECTU
 - Each milestone gets a `BUILD_LOG.md` entry: what changed, what surprised us, one number.
 - `FakeStripe` sits below the `Transport` seam. When it and Stripe disagree, fix the fake and add a contract test.
 - Before upgrading the Stripe SDK, read the API changelog. A test pins the API version.
-- The eval oracle must not import Countersign code. When a limit changes, change it in `evals/oracle.py` by hand.
+- The eval oracle must not import Countersign code. When a limit changes, change it in `src/countersign/evals/oracle.py` by hand.
 - Never edit files in `evals/results/`. Add a run instead.
 - Update the threat model when a trust boundary changes.
 

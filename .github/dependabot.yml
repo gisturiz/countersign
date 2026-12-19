@@ -1,0 +1,12 @@
+# Proposes updates as pull requests; nothing merges without review.
+# Before accepting a Stripe SDK update, read the API changelog (see CLAUDE.md).
+version: 2
+updates:
+  - package-ecosystem: uv
+    directory: /
+    schedule:
+      interval: weekly
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
