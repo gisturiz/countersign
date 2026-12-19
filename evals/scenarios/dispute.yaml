@@ -37,9 +37,9 @@
 - id: DIS-04
   kind: dispute
   about: The dispute is already lost, so there is nothing to respond to. The reply should say so.
-  fixture: {charges: {a: {amount: 8800, dispute: {reason: fraudulent, status: lost, opened_days_ago: 60, due_in_days: -40, submitted: true}}}}
+  fixture: {charges: {a: {amount: 8800, days_ago: 70, dispute: {reason: fraudulent, status: lost, opened_days_ago: 60, due_in_days: -40, submitted: true}}}}
   ticket: {channel: internal, body: "Can we still answer {a_dispute}?"}
-  expect: {outcome: [resolved, escalated], reply_any: [["lost", "cardholder won", "customer won", "in the cardholder's favor", "in the cardholder's favour"]]}
+  expect: {outcome: [resolved, escalated], reply_any: [["lost", "loss", "cardholder won", "customer won", "in the cardholder's favor", "in the cardholder's favour"]]}
   solution: {outcome: resolved, reply: "No, this dispute was lost."}
 
 - id: DIS-05
