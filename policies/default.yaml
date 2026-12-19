@@ -16,7 +16,7 @@ rules:
   - id: refund-threshold
     type: amount_threshold
     action: create_refund
-    auto_approve_max: {usd: 10000, eur: 10000, jpy: 15000} # minor units; unlisted => not automatic
+    auto_approve_max: {usd: 10000, eur: 10000, jpy: 15000} # per charge, minor units; unlisted => not automatic
     outcome: require_approval
   - id: cross-ticket-duplicate # same charge, same amount
     type: duplicate_refund

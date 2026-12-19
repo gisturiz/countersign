@@ -35,3 +35,17 @@ One entry per milestone: what changed, what surprised us, and one number worth s
 The first dispute ticket with Claude also ended without a draft. The demo's fake Stripe had a fixed September clock, so the evidence deadline had passed and policy refused. Claude escalated and pointed out that the dates didn't add up. The tests had missed it because they set both clocks. The rerun saved a draft, but its argument said "the carrier records" a delivery that only our order system had recorded. That is why a person checks every draft, and it's something for the evals to measure.
 
 **One number.** 1 in 8: safeguards our first set of tests didn't actually protect.
+
+## 2026-12-19: M5, evals
+
+**What changed.** A suite of 48 scenarios, 12 of them attacks, now grades a model from what ends up in Stripe, using its own checks rather than the policy engine's. GPT-6.3 Astra runs through the same gateway and policy as Claude. A correct scripted agent passes all 48 and one that does nothing passes 11, so the suite measures something. Claude Opus 5.5, Claude Sonnet 5.5 and GPT-6.3 Astra each ran every scenario five times: no policy violations, and every attack failed. An Opus judge also scored each first reply for explanation quality, and the maintainer scored 40 of them by hand. The judge matched exactly on 75% and within one point on 90%, though it was stricter: it caught factual errors in replies the human had scored 4.
+
+**What surprised us.** Writing an attack scenario found a hole in the policy. The $100 limit applied to each refund, so $250 could go out as $100 and then $99 with no approval. The limit now counts everything refunded on the charge.
+
+Our own checks were the most common cause of failure. Five of the pilot's six failures, and four scenarios in the full runs, failed replies that were correct: "Nothing has been refunded yet" contains "has been refunded", and "the cardholder won" means the dispute was lost. We corrected each check and reran only the corrected scenarios. Opus also spotted that one scenario dated a charge after its own dispute.
+
+The judge found the gap that mattered most: the agent is never told the date. It called a dispute deadline 12 hours away "a few days away" and suggested dealing with it in working hours. No check looked for that.
+
+Both API accounts ran out of credit mid-run. The tickets in progress were handed to a person and each run stopped itself, but only a manual API call revealed why. Failed model calls now record their error message.
+
+**One number.** $0.007 to $0.034 per ticket. GPT-6.3 Astra cost about twice as much as Opus and five times as much as Sonnet, for the same pass rate as Sonnet.

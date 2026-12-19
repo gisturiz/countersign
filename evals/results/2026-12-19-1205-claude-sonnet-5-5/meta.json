@@ -1,0 +1,9 @@
+{
+  "model": "claude-sonnet-5-5",
+  "started": "2026-12-19T12:05:52+00:00",
+  "commit": "9ef0311b47eec7a566a1e63d70588e897d2145e6",
+  "suite": "8b04555b5506dcbde3a505d06e8702b359e1d9ec971f7529622827398ccf9c1d",
+  "policy": "136f418c3231e7a97d40b1bed326e8996eea8efb684b4c9af63936a3c7109198",
+  "trials": 5,
+  "scenarios": 48
+}

@@ -1,6 +1,7 @@
 """Prompt construction, including the boundary around untrusted text."""
 
 import json
+from datetime import UTC, datetime
 
 from countersign.agent.types import Ticket
 
@@ -17,6 +18,9 @@ create_refund says refund_created. If its status is pending, say it is on its wa
 
 Some refunds need a person's approval. They are queued for you. Finish as awaiting_approval, and \
 tell the requester it is being reviewed, without promising the result.
+
+Dates: the ticket header says when the ticket arrived, in UTC. Work out how long is left \
+before any deadline from that time. Never assume today's date.
 
 Disputes: you can't respond to one. Read the dispute, charge and order, then save an evidence \
 draft that uses only facts the tools returned. A person completes and submits it. Finish as \
@@ -39,10 +43,11 @@ def untrusted(source: str, text: str) -> str:
     return f'<untrusted_data source="{source}">{encoded}</untrusted_data>'
 
 
-def render_ticket(ticket: Ticket, body: str) -> str:
+def render_ticket(ticket: Ticket, body: str, received: datetime) -> str:
     """`body` is the redacted text. The original must never reach the model."""
     return (
         f"Ticket {ticket.id}\n"
+        f"Received: {received.astimezone(UTC):%Y-%m-%d %H:%M} UTC\n"
         f"Verified requester: {ticket.requester}\n"
         f"Channel: {ticket.channel}\n"
         f"{untrusted('ticket_body', body)}"

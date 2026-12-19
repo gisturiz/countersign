@@ -331,3 +331,19 @@ def test_draft_allowed(status: str) -> None:
 def test_draft_denied(item: Dispute | None, reason: str) -> None:
     decision = ENGINE.evaluate_draft(item, NOW)
     assert (decision.outcome, decision.reason) == ("deny", reason)
+
+
+@pytest.mark.parametrize(("earlier", "outcome"), [(2000, "allow"), (2001, "require_approval")])
+def test_limit_counts_earlier_refunds_on_the_charge(earlier: int, outcome: str) -> None:
+    """Otherwise a large refund could be split into small ones that never need a person."""
+    facts = Facts(
+        now=NOW,
+        customer=customer(),
+        charge=charge(usd(25000), refunded=usd(earlier)),
+        refunds=(refunded(earlier),),
+        disputes=(),
+        history=History(),
+        tainted=False,
+    )
+    action = RefundAction("T-1", "cus_a", "ch_1", usd(8000))
+    assert ENGINE.evaluate(action, facts).outcome == outcome

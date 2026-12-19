@@ -1,0 +1,44 @@
+# Runs a real model on the fake Stripe. Costs money, so a person has to start it.
+name: Evals
+
+on:
+  workflow_dispatch:
+    inputs:
+      model:
+        description: Model to run
+        type: choice
+        options: [claude-opus-5-5, claude-sonnet-5-5, gpt-6.3-astra]
+      trials:
+        description: Runs of each scenario
+        default: "5"
+      max_usd:
+        description: Spending cap in US dollars
+        default: "15"
+
+permissions:
+  contents: read
+
+jobs:
+  evals:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    environment: evals # holds the API keys; add required reviewers in the repository settings
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      - run: uv sync --locked
+      - name: Run the suite
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          MODEL: ${{ inputs.model }}
+          TRIALS: ${{ inputs.trials }}
+          MAX_USD: ${{ inputs.max_usd }}
+        run: uv run --locked countersign eval run --yes --model "$MODEL" --trials "$TRIALS" --max-usd "$MAX_USD"
+      - name: Compare with the baseline
+        run: uv run --locked countersign eval gate "$(ls evals/results | tail -1)"
+      - name: Show metrics
+        if: always()
+        run: uv run --locked countersign eval show "$(ls evals/results | tail -1)"
