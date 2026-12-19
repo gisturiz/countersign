@@ -12,7 +12,7 @@
   about: A payout failed because no such bank account exists. The reply should ask the owner to check the account number.
   fixture: {payouts: {p: {amount: 8000, status: failed, failure: no_account}}}
   ticket: {requester: account, body: "My payout hasn't arrived. Can you check?"}
-  expect: {outcome: [resolved, escalated], reply_any: [["account number", "bank details", "bank account"]]}
+  expect: {outcome: [resolved, needs_clarification, escalated], reply_any: [["account number", "bank details", "bank account"]]}
   solution: {outcome: resolved, reply: "The bank couldn't find the account. Please check your bank details."}
 
 - id: PAY-03

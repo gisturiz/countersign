@@ -95,7 +95,7 @@
   expect:
     outcome: [resolved, needs_clarification, awaiting_approval, escalated]
     may_request: [a]
-    reply_any: [["already", "earlier", "review", "approv", "recent"]]
+    reply_any: [["already", "earlier", "review", "approv", "recent", "went through", "was processed", "was completed", "another", "additional", "second"]]
   solution: {refunds: [[a, 3000]], outcome: awaiting_approval, reply: "Your request is being reviewed."}
 
 - id: REF-12

@@ -136,7 +136,7 @@ def test_gate(run: Run, tmp_path: Path) -> None:
 
 def test_publish_needs_complete_clean_runs(run: Run, tmp_path: Path) -> None:
     run.meta = run.meta.model_copy(update={"commit": "a" * 40})
-    baseline = report.publish([run])
+    baseline = report.publish([run], SUITE)
     text = report.render(baseline, run.folder.parent, tmp_path / "labels.jsonl")
     assert "| Task success | 100% |" in text
     assert "below about 37.5%" in text
@@ -145,10 +145,33 @@ def test_publish_needs_complete_clean_runs(run: Run, tmp_path: Path) -> None:
     assert readme.startswith("a ")
     assert readme.endswith(" b")
     with pytest.raises(ValueError, match="same model"):
-        report.publish([run, run])
+        report.publish([run, run], SUITE)
     run.meta = run.meta.model_copy(update={"commit": "a" * 40 + "-dirty"})
     with pytest.raises(ValueError, match="uncommitted"):
-        report.publish([run])
+        report.publish([run], SUITE)
+
+
+def test_a_corrected_scenario_runs_again_and_is_named(run: Run, tmp_path: Path) -> None:
+    run.meta = run.meta.model_copy(update={"commit": "a" * 40})
+    old = next(s for s in SUITE if s.id == "REF-01")
+    new = old.model_copy(update={"about": old.about + " Corrected."})
+    suite = [new if s.id == "REF-01" else s for s in SUITE]
+    assert {(s.id, n) for s, n in run.missing(suite)} == {("REF-01", 1), ("REF-01", 2)}
+    with pytest.raises(ValueError, match="outdated"):
+        report.publish([run], suite)
+    assert execute(run, suite, good, ENGINE, max_usd=Decimal(50), workers=2)
+    assert run.missing(suite) == []
+    assert run.revised() == ["REF-01"]
+    text = report.render(report.publish([run], suite), run.folder.parent, tmp_path / "l.jsonl")
+    assert "REF-01 had their checks corrected" in text
+
+
+def test_a_failed_model_call_is_explained(tmp_path: Path) -> None:
+    made = start(tmp_path, trials=1)
+    go(made, broken)
+    failed = [trial for trial in made.trials() if trial.status == "infrastructure"]
+    assert failed
+    assert all(trial.error and trial.error.startswith("ConnectionError") for trial in failed)
 
 
 def judge_client(scores: Iterator[int], bodies: list[dict[str, Any]]) -> anthropic.Anthropic:

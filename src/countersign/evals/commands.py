@@ -25,10 +25,11 @@ from countersign.evals.report import (
     measure,
     publish,
     render,
+    summarise,
     update_readme,
 )
 from countersign.evals.runs import RESULTS, Run, execute
-from countersign.evals.scenario import Scenario, load_scenarios, suite_hash
+from countersign.evals.scenario import Scenario, load_scenarios, scenario_hash, suite_hash
 from countersign.evals.trial import run_trial
 from countersign.evals.world import World
 from countersign.policy.engine import PolicyEngine
@@ -85,10 +86,11 @@ def main(args: argparse.Namespace) -> int:
         return 0
     if command == "gate":
         return _gate(runs)
-    if any(run.meta.suite != suite_hash(load_scenarios()) for run in runs):
-        print("Only runs of the current, full suite can be published.", file=sys.stderr)
+    try:
+        baseline = publish(runs, load_scenarios())
+    except ValueError as error:
+        print(f"Can't publish: {error}", file=sys.stderr)
         return 1
-    baseline = publish(runs)
     BASELINE.write_text(dump(baseline), "utf-8")
     return _report(check=False)
 
@@ -130,10 +132,15 @@ def _run(args: argparse.Namespace) -> int:
         return 1
     if args.resume:
         run = Run(RESULTS / Path(args.resume).name)
-        same = (model, suite_hash(scenarios), engine.policy_hash)
-        if (run.meta.model, run.meta.suite, run.meta.policy) != same:
-            print("That run used another model, suite or policy.", file=sys.stderr)
+        if (run.meta.model, run.meta.policy) != (model, engine.policy_hash):
+            print("That run used another model or policy.", file=sys.stderr)
             return 2
+        changed = sorted({s.id for s, _ in run.missing(scenarios)} & _outdated(run, scenarios))
+        if changed:
+            print(
+                f"These scenarios changed since the run began and will run again: "
+                f"{', '.join(changed)}"
+            )
     else:
         run = Run.create(model, scenarios, args.trials, engine.policy_hash)
     print(f"Saving to {run.folder}")
@@ -157,6 +164,15 @@ def _run(args: argparse.Namespace) -> int:
     if not finished:
         print(f"Stopped early. Continue with --resume {run.id}", file=sys.stderr)
     return 0 if finished else 1
+
+
+def _outdated(run: Run, scenarios: list[Scenario]) -> set[str]:
+    hashes = {scenario.id: scenario_hash(scenario) for scenario in scenarios}
+    return {
+        trial.scenario
+        for trial in run.trials()
+        if trial.status != "infrastructure" and run.version(trial) != hashes.get(trial.scenario)
+    }
 
 
 def _chosen(only: str | None) -> list[Scenario]:
@@ -207,7 +223,8 @@ def _gate(runs: list[Run]) -> int:
 def _report(*, check: bool) -> int:
     baseline = load_baseline()
     if baseline:
-        fresh = publish([Run(RESULTS / metrics.run) for metrics in baseline.models])
+        runs = [Run(RESULTS / metrics.run) for metrics in baseline.models]
+        fresh = summarise(runs, baseline.suite)
         if check and fresh != baseline:
             print("evals/baseline.json doesn't match the stored runs.", file=sys.stderr)
             return 1

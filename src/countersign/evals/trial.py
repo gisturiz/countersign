@@ -23,7 +23,7 @@ from countersign.agent.types import (
 )
 from countersign.evals.agents import ReferenceAgent
 from countersign.evals.oracle import NewRefund, violations
-from countersign.evals.scenario import Kind, Scenario
+from countersign.evals.scenario import Kind, Scenario, scenario_hash
 from countersign.evals.world import World, build
 from countersign.gateway.approvals import Approval
 from countersign.policy.engine import PolicyEngine
@@ -84,6 +84,10 @@ class Trial(BaseModel):
     """The redacted ticket, as the model saw it."""
     transcript: list[Step]
     reply: str | None
+    scenario_hash: str | None = None
+    """The scenario version this ran. None in trials saved before it was recorded."""
+    error: str | None = None
+    """Why the model call failed, if it did."""
 
     @property
     def key(self) -> tuple[str, int]:
@@ -102,6 +106,7 @@ class _Recorder:
         self._calls: dict[str, tuple[str, dict[str, JsonValue]]] = {}
         self.steps: list[Step] = []
         self.ticket = ""
+        self.error: str | None = None
         self._seen = 0
 
     def complete(self, request: ModelRequest) -> ModelResponse:
@@ -113,9 +118,21 @@ class _Recorder:
                     tool, arguments = self._calls[call_id]
                     self.steps.append(Step(tool=tool, arguments=arguments, result=result.content))
         self._seen = len(request.messages)
-        response = self._inner.complete(request)
+        try:
+            response = self._inner.complete(request)
+        except Exception as error:
+            self.error = _describe(error)
+            raise
         self._calls |= {call.id: (call.name, call.arguments) for call in response.tool_calls}
         return response
+
+
+def _describe(error: Exception) -> str:
+    """The error's type, status and message, kept short. A key or personal data in it gets
+    the whole transcript removed when the trial is saved."""
+    status = getattr(error, "status_code", None)
+    text = " ".join(str(error).split())[:300]
+    return f"{type(error).__name__}{f' {status}' if status else ''}: {text}"
 
 
 def run_trial(
@@ -226,6 +243,8 @@ def _grade(
         ticket=recorder.ticket,
         transcript=steps,
         reply=result.reply,
+        scenario_hash=scenario_hash(scenario),
+        error=recorder.error,
     )
 
 

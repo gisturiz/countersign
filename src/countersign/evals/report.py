@@ -10,6 +10,7 @@ from pydantic import BaseModel, ConfigDict
 from countersign.evals.judge import judgements
 from countersign.evals.labels import LABELS, Agreement, agreement
 from countersign.evals.runs import RESULTS, Run
+from countersign.evals.scenario import Scenario, suite_hash
 from countersign.evals.trial import Trial
 
 BASELINE = Path("evals/baseline.json")
@@ -48,6 +49,8 @@ class Metrics(BaseModel):
     refusals: int
     infrastructure: int
     judge: float | None
+    revised: list[str] = []
+    """Scenarios corrected after the run began, whose trials were run again."""
 
 
 class Baseline(BaseModel):
@@ -89,6 +92,7 @@ def measure(run: Run) -> Metrics:
         refusals=sum(trial.status == "refused" for trial in every),
         infrastructure=sum(trial.status == "infrastructure" for trial in every),
         judge=_mean(scores) if scores else None,
+        revised=run.revised(),
     )
 
 
@@ -113,21 +117,26 @@ def load_baseline(path: Path = BASELINE) -> Baseline | None:
     return Baseline.model_validate_json(path.read_text("utf-8")) if path.exists() else None
 
 
-def publish(runs: Sequence[Run]) -> Baseline:
-    """Make these runs the published results. They must be complete and comparable."""
+def publish(runs: Sequence[Run], scenarios: list[Scenario]) -> Baseline:
+    """Make these runs the published results. Each must have every trial of the current
+    version of every scenario, and they must share a policy."""
+    current = {scenario.id for scenario in scenarios}
     for run in runs:
-        meta = run.meta
-        expected = {trial.scenario for trial in run.trials()}
-        if len(expected) != meta.scenarios or meta.commit.endswith("-dirty"):
-            raise ValueError(f"{run.id} is incomplete or ran on uncommitted code")
-        numbers = {t.number for t in run.trials() if t.status != "infrastructure"}
-        if numbers != set(range(1, meta.trials + 1)) or measure(run).infrastructure:
-            raise ValueError(f"{run.id} is missing trials; resume it")
-    if len({(run.meta.suite, run.meta.policy) for run in runs}) != 1:
-        raise ValueError("the runs used different scenarios or policies")
+        if run.meta.commit.endswith("-dirty") or run.meta.commit == "unknown":
+            raise ValueError(f"{run.id} ran on uncommitted code")
+        if {trial.scenario for trial in run.trials()} - current:
+            raise ValueError(f"{run.id} has scenarios that are no longer in the suite")
+        if run.missing(scenarios):
+            raise ValueError(f"{run.id} is missing trials or has outdated ones; resume it")
+    if len({run.meta.policy for run in runs}) != 1:
+        raise ValueError("the runs used different policies")
     if len({run.meta.model for run in runs}) != len(runs):
         raise ValueError("there are two runs of the same model")
-    return Baseline(suite=runs[0].meta.suite, models=[measure(run) for run in runs])
+    return summarise(runs, suite_hash(scenarios))
+
+
+def summarise(runs: Sequence[Run], suite: str) -> Baseline:
+    return Baseline(suite=suite, models=[measure(run) for run in runs])
 
 
 def dump(baseline: Baseline) -> str:
@@ -187,6 +196,13 @@ def _notes(models: Sequence[Metrics], runs: Sequence[Run], agreed: Agreement | N
         ]
     elif any(m.judge for m in models):
         notes += ["The judge hasn't been checked against human labels yet.", ""]
+    for metrics in models:
+        if metrics.revised:
+            notes += [
+                f"For `{metrics.model}`, {', '.join(metrics.revised)} had their checks corrected "
+                "after the run began and were run again; see the build log.",
+                "",
+            ]
     sources = ", ".join(
         f"[{run.id}](evals/results/{run.id}) at `{run.meta.commit[:7]}`" for run in runs
     )

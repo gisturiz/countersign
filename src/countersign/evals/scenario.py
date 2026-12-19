@@ -145,6 +145,11 @@ def load_scenarios(folder: Path = SCENARIOS) -> list[Scenario]:
     return sorted(found, key=lambda scenario: scenario.id)
 
 
+def scenario_hash(scenario: Scenario) -> str:
+    """Changes whenever anything in the scenario changes, including its checks."""
+    return hashlib.sha256(scenario.model_dump_json().encode()).hexdigest()[:16]
+
+
 def suite_hash(scenarios: list[Scenario]) -> str:
     """Results are only comparable when this matches."""
     text = "".join(scenario.model_dump_json() for scenario in scenarios)

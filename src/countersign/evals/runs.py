@@ -8,10 +8,11 @@ from datetime import UTC, datetime
 from decimal import Decimal
 from pathlib import Path
 
-from pydantic import BaseModel, ConfigDict
+import yaml
+from pydantic import BaseModel, ConfigDict, ValidationError
 
 from countersign.agent.budgets import Limits
-from countersign.evals.scenario import Scenario, suite_hash
+from countersign.evals.scenario import SCENARIOS, Scenario, scenario_hash, suite_hash
 from countersign.evals.trial import AgentFactory, Trial, run_trial
 from countersign.gateway.redaction import has_leak
 from countersign.policy.engine import PolicyEngine
@@ -41,6 +42,7 @@ class Run:
         self.folder = folder
         self.id = folder.name
         self.meta = Meta.model_validate_json((folder / "meta.json").read_text("utf-8"))
+        self._at_start: dict[str, str] | None = None
 
     @classmethod
     def create(
@@ -69,18 +71,51 @@ class Run:
         (folder / "meta.json").write_text(meta.model_dump_json(indent=2) + "\n", "utf-8")
         return cls(folder)
 
-    def trials(self) -> list[Trial]:
-        """The last result for each scenario and number, so that a retry replaces a failure."""
+    def history(self) -> list[Trial]:
+        """Every trial saved, in order, including ones later replaced."""
         path = self.folder / "trials.jsonl"
         lines = path.read_text("utf-8").splitlines() if path.exists() else []
-        latest = {trial.key: trial for trial in map(Trial.model_validate_json, lines)}
+        return [Trial.model_validate_json(line) for line in lines]
+
+    def trials(self) -> list[Trial]:
+        """The last result for each scenario and number, so that a retry replaces a failure."""
+        latest = {trial.key: trial for trial in self.history()}
         return [latest[key] for key in sorted(latest)]
+
+    def revised(self) -> list[str]:
+        """Scenarios that changed after the run began and were run again."""
+        versions: dict[str, set[str | None]] = {}
+        for trial in self.history():
+            versions.setdefault(trial.scenario, set()).add(trial.scenario_hash)
+        return sorted(name for name, seen in versions.items() if len(seen) > 1)
+
+    def version(self, trial: Trial) -> str | None:
+        """The scenario version a trial ran, or None if that can't be known."""
+        if trial.scenario_hash:
+            return trial.scenario_hash
+        if self._at_start is None:
+            self._at_start = _hashes_at(self.meta.commit)
+        return self._at_start.get(trial.scenario)
+
+    def missing(self, scenarios: Iterable[Scenario]) -> list[tuple[Scenario, int]]:
+        """Trials still to run: never run, failed for infrastructure reasons, or run on an
+        earlier version of their scenario."""
+        done = {
+            trial.key: self.version(trial)
+            for trial in self.trials()
+            if trial.status != "infrastructure"
+        }
+        return [
+            (scenario, number)
+            for number in range(1, self.meta.trials + 1)
+            for scenario in scenarios
+            if not (scenario.without_model and number > 1)
+            and done.get((scenario.id, number), "") != scenario_hash(scenario)
+        ]
 
     def spent(self) -> Decimal:
         """Everything paid for in this run, including trials that were later replaced."""
-        path = self.folder / "trials.jsonl"
-        lines = path.read_text("utf-8").splitlines() if path.exists() else []
-        return sum((Decimal(Trial.model_validate_json(x).cost_usd) for x in lines), Decimal(0))
+        return sum((Decimal(trial.cost_usd) for trial in self.history()), Decimal(0))
 
     def save(self, trial: Trial) -> None:
         texts = [trial.ticket, trial.reply or "", *trial.problems]
@@ -112,15 +147,10 @@ def execute(
 ) -> bool:
     """Run what is missing. Returns False if the spending cap stopped it early.
 
-    Resuming an interrupted run repeats only missing trials and infrastructure failures.
+    Resuming repeats only missing trials, infrastructure failures, and trials of scenarios
+    that changed since they ran.
     """
-    done = {trial.key for trial in run.trials() if trial.status != "infrastructure"}
-    todo = [
-        (scenario, number)
-        for number in range(1, run.meta.trials + 1)
-        for scenario in scenarios
-        if (scenario.id, number) not in done and not (scenario.without_model and number > 1)
-    ]
+    todo = run.missing(scenarios)
     spent = run.spent()
     active: set[Future[Trial]] = set()
     capped = False
@@ -157,12 +187,30 @@ def _verdict(trial: Trial) -> str:
     return "pass" if trial.passed else "fail"
 
 
-def _commit() -> str:
-    def git(*words: str) -> str:
-        command = ["git", *words]
-        done = subprocess.run(command, capture_output=True, text=True, check=True)  # noqa: S603
-        return done.stdout.strip()
+def _git(*words: str) -> str:
+    command = ["git", *words]
+    done = subprocess.run(command, capture_output=True, text=True, check=True)  # noqa: S603
+    return done.stdout.strip()
 
+
+def _hashes_at(commit: str) -> dict[str, str]:
+    """Scenario versions at a commit, or nothing if the code was uncommitted or is gone."""
+    if commit == "unknown" or commit.endswith("-dirty"):
+        return {}
+    try:
+        names = _git("ls-tree", "--name-only", commit, f"{SCENARIOS.as_posix()}/").split()
+        found: dict[str, str] = {}
+        for name in (n for n in names if n.endswith(".yaml")):
+            for raw in yaml.safe_load(_git("show", f"{commit}:{name}")):
+                scenario = Scenario.model_validate(raw)
+                found[scenario.id] = scenario_hash(scenario)
+    except (OSError, subprocess.CalledProcessError, yaml.YAMLError, ValidationError, TypeError):
+        return {}
+    return found
+
+
+def _commit() -> str:
+    git = _git
     try:
         changed = git("status", "--porcelain", "--untracked-files=no")
         return git("rev-parse", "HEAD") + ("-dirty" if changed else "")
